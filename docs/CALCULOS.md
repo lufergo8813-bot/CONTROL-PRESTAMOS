@@ -62,3 +62,11 @@ Redondeo: a los decimales configurados (COP: 0).
 - **Por vencer:** lotes con unidades (en bodega o en consignación) que vencen dentro de los días configurados en Ajustes (30 por defecto) o ya vencidos.
 - **Ganancia de la consignación:** (precio − costo) × unidades. "Realizada" cuenta las vendidas; "pendiente", las que la persona aún tiene.
 - Verificado en `tests/inventario.test.js` (6 pruebas).
+
+## 12. Auditoría por muestreo (AQL)
+- Población N = lotes con unidades disponibles en bodega. Con N y el nivel de inspección general II se obtiene la letra de código (A…Q) y el tamaño de muestra n (ISO 2859-1, tabla 1 y tabla 2-A).
+- Con la letra y el AQL elegido se leen Ac (máximo de ítems con diferencia para aprobar) y Re = Ac + 1. Si la tabla remite a otra letra (flecha), se usa el plan de esa letra. Si n ≥ N se cuentan todos.
+- Muestra aleatoria con `crypto.getRandomValues` (Fisher–Yates).
+- Defectuoso: |físico − sistema| > 0. Aprobada si defectuosos ≤ Ac.
+- Exactitud por ítems = ítems sin diferencia ÷ ítems contados. Exactitud por unidades = 1 − Σ|dif| ÷ Σ sistema. Valor de la diferencia = Σ (físico − sistema) × costo.
+- Nota: Excelente ≥ 98 %, Buena ≥ 95 %, Regular ≥ 90 %, Deficiente < 90 % (exactitud por ítems).

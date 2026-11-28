@@ -58,4 +58,33 @@ t('ganancia de la consignación', () => {
   assert.equal(g.esperada, 6 * 20000 + 2 * 10000);
 });
 
+
+
+// ---------- AQL ----------
+t('AQL: planes conocidos de la norma (nivel II, normal)', () => {
+  const casos = [[100, 2.5, 'F', 20, 1], [40, 1, 'D', 13, 0], [60, 2.5, 'E', 20, 1], [30, 2.5, 'D', 5, 0], [500, 1, 'H', 50, 1],
+    [1000, 4, 'J', 80, 7], [20000, 6.5, 'M', 200, 21], [200, 0.65, 'G', 20, 0], [1500, 2.5, 'K', 125, 7], [3000, 1, 'K', 125, 3], [5, 6.5, 'A', 2, 0], [10, 4, 'B', 3, 0]];
+  for (const [N, aql, letra, n, ac] of casos) {
+    const p = I.planAQL(N, aql);
+    assert.equal(p.letra, letra, `N=${N} AQL ${aql}: letra`);
+    assert.equal(p.n, n, `N=${N} AQL ${aql}: muestra`);
+    assert.equal(p.ac, ac, `N=${N} AQL ${aql}: Ac`);
+    assert.equal(p.re, ac + 1);
+  }
+});
+t('AQL: lote pequeño se revisa completo', () => {
+  const p = I.planAQL(4, 0.65);
+  assert.equal(p.n, 4); assert.equal(p.completo, true);
+  assert.equal(I.planAQL(1, 1).n, 1);
+});
+t('muestra aleatoria sin repetir', () => {
+  const m = I.muestraAleatoria([...Array(50).keys()], 13);
+  assert.equal(m.length, 13); assert.equal(new Set(m).size, 13);
+  assert.equal(I.muestraAleatoria([1, 2], 5).length, 2);
+});
+t('calificar auditoría', () => {
+  const r = I.calificarAuditoria([{ sistema: 10, fisico: 10, costo: 1000 }, { sistema: 5, fisico: 4, costo: 2000 }, { sistema: 3, fisico: 3 }], { ac: 0, re: 1 });
+  assert.equal(r.defectuosos, 1); assert.equal(r.aprobado, false); assert.equal(r.exactitudItems, 66.7);
+  assert.equal(r.exactitudUnidades, 94.4); assert.equal(r.valorDiferencia, -2000);
+});
 console.log(`\n${ok} pruebas superadas`);

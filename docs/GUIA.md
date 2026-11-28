@@ -96,6 +96,29 @@ Si usa sincronización (Supabase), ejecute de nuevo `supabase/schema.sql` en el 
 
 Qué guarda el servicio en Google Drive de la cuenta dedicada (carpeta *Control de Prestamos (no borrar)*): la agenda de recordatorios, los pagarés enviados para firma y los PDF firmados.
 
+## Paso 7. Usuarios, roles y dispositivos (versión 2.3)
+
+La primera persona creada en Supabase es la **administradora**. Solo ella ve a todos los usuarios y sus dispositivos.
+
+| Rol | Qué puede hacer |
+|---|---|
+| Administradora | Todo, y además dar y quitar accesos y desconectar dispositivos |
+| Socia | Ve y registra todo (préstamos, consignaciones, inventario), pero no administra usuarios |
+| Inventario | Solo ve el inventario y la auditoría; puede crear productos, lotes y conteos. No ve préstamos ni datos de personas |
+
+1. Si ya había ejecutado `schema.sql` antes de la versión 2.3, ejecútelo **otra vez** completo (SQL Editor → pegar → Run). No borra datos.
+2. Conecte primero su propio dispositivo (Ajustes → Sincronización).
+3. Para dar acceso a alguien: en Supabase → **Authentication → Users → Add user → Create new user** (correo de esa persona, una contraseña, **Auto Confirm User**). Luego en la app → **Ajustes → Usuarios y dispositivos → Dar acceso** → correo, nombre y rol.
+4. Entregue a esa persona: el enlace de la app, la Project URL, la clave pública, su correo y su contraseña (el botón **Copiar** los arma). Ella los pone en Ajustes → Sincronización.
+5. Para terminar el acceso: **Quitar acceso**. Esa persona deja de ver datos de inmediato y sus dispositivos se desconectan. En su dispositivo, la persona de inventario puede usar **Terminar y borrar datos de este dispositivo**.
+6. **Desconectar** cierra un dispositivo concreto (por ejemplo, uno perdido) sin quitarle el acceso a la persona.
+
+## Paso 8. Carga masiva y auditoría del inventario
+
+- **Inventario → Cargar en bloque (plantilla)** → *Descargar plantilla*. Una fila por producto y lote. La foto se puede pegar sobre la celda de la columna Foto, o escribir el nombre del archivo y luego tocar **Elegir fotos**.
+- Al cargar el archivo, la app muestra cada fila como *Producto nuevo*, *Lote nuevo*, *Omitido: ya existe* o *Con error*, y solo guarda cuando usted confirma. Cargar el mismo archivo dos veces no duplica nada.
+- **Auditoría**: elija el nivel AQL, la app toma la muestra al azar, se cuenta lo físico (sin ver la cifra del sistema) y se califica. Si hay diferencias, la administradora o la socia deciden si se ajusta el inventario. Todo queda en el historial.
+
 ## Actualizar la app en el futuro
 
 Después de cambiar archivos, edite `VERSION` en `sw.js` (p. ej. `prestamos-v2.0.1`), suba los cambios. Los dispositivos tomarán la versión nueva al reabrir la app (a veces requiere cerrarla y abrirla dos veces).

@@ -4,7 +4,7 @@ import * as Fotos from './fotos.js';
 
 const KEY = 'prestamos_db_v1';
 const CFG_KEY = 'prestamos_sync_v1'; // credenciales de sync: SOLO en este dispositivo, nunca se sincronizan
-export const COLECCIONES = ['personas', 'cuentas', 'prestamos', 'abonos', 'envios', 'ajustes', 'prestamistas', 'pagares', 'productos'];
+export const COLECCIONES = ['personas', 'cuentas', 'prestamos', 'abonos', 'envios', 'ajustes', 'prestamistas', 'pagares', 'productos', 'auditorias'];
 
 const vacio = () => Object.fromEntries(COLECCIONES.map(c => [c, {}]));
 let db = cargar();
@@ -94,10 +94,29 @@ export async function conectar(url, key, email, password) {
   url = url.trim().replace(/\/+$/, '');
   const session = await auth(url, key.trim(), 'password', { email: email.trim(), password });
   setSyncCfg({ url, key: key.trim(), session, activa: true, cursor: null, ultima: null });
-  // Marcar todo lo local como pendiente para subirlo la primera vez
-  for (const col of COLECCIONES) for (const r of Object.values(db[col])) r._dirty = true;
+  let acceso;
+  try { acceso = await rpc('mi_acceso'); }
+  catch (e) { setSyncCfg({}); throw new Error('La base de datos no está actualizada: ejecute de nuevo supabase/schema.sql en Supabase. (' + e.message + ')'); }
+  if (!acceso || acceso.rol === 'sin_acceso') { setSyncCfg({}); throw new Error('Tu usuario todavía no tiene acceso. Pide a la administradora que te lo dé en Ajustes > Usuarios y dispositivos.'); }
+  setSyncCfg({ ...syncCfg(), rol: acceso.rol, nombre: acceso.nombre || '', espacio: acceso.espacio });
+  // Marcar lo local como pendiente para subirlo la primera vez (solo lo que su rol puede escribir)
+  for (const col of COLECCIONES) if (puedeEscribir(col)) for (const r of Object.values(db[col])) r._dirty = true;
   persistir();
   return sincronizar();
+}
+/** Rol en la sincronización: 'admin' (o sin sincronizar), 'socio', 'inventario'. */
+export const rol = () => { const c = syncCfg(); if (c.rol === 'sin_acceso') return 'sin_acceso'; return syncActiva() ? c.rol || 'admin' : 'admin'; };
+/** Borra todos los datos guardados en este dispositivo (se usa al quitar o cerrar el acceso de un colaborador). */
+export async function borrarDatosLocales() {
+  db = vacio(); localStorage.removeItem(KEY); localStorage.removeItem(CFG_KEY); localStorage.removeItem('prestamos_agenda_v1');
+  await new Promise(ok => { const r = indexedDB.deleteDatabase('prestamos_fotos'); r.onsuccess = r.onerror = r.onblocked = () => ok(); });
+  persistir();
+}
+const ESCRITURA_INVENTARIO = ['productos', 'auditorias'];
+export const puedeEscribir = col => rol() !== 'inventario' || ESCRITURA_INVENTARIO.includes(col);
+/** Llama una función de la base de datos (solo con sincronización activa). */
+export async function rpc(fn, args = {}) {
+  return rest(`rpc/${fn}`, { method: 'POST', body: JSON.stringify(args) });
 }
 export function desconectar() {
   setSyncCfg({});
@@ -135,6 +154,14 @@ export function sincronizar() {
   enCurso = (async () => {
     try {
       setEstado('Sincronizando…', null);
+      // 0) Confirmar que el usuario sigue teniendo acceso (la administradora pudo quitarlo)
+      const acc = await rpc('mi_acceso').catch(() => null);
+      if (acc && acc.rol === 'sin_acceso') {
+        const c0 = syncCfg(); c0.activa = false; c0.rol = 'sin_acceso'; setSyncCfg(c0);
+        setEstado('La administradora quitó el acceso de este usuario. La sincronización se detuvo.', false);
+        return false;
+      }
+      if (acc && acc.rol !== syncCfg().rol) { const c1 = syncCfg(); c1.rol = acc.rol; c1.nombre = acc.nombre || ''; setSyncCfg(c1); }
       const c = syncCfg();
       // 1) Descargar cambios remotos desde el último cursor (synced_at lo pone el servidor)
       let cursor = c.cursor, pagina;
@@ -153,7 +180,7 @@ export function sincronizar() {
       } while (pagina.length === 1000);
       // 2) Subir cambios locales pendientes
       const pendientes = [];
-      for (const col of COLECCIONES) for (const r of Object.values(db[col])) if (r._dirty) {
+      for (const col of COLECCIONES) if (puedeEscribir(col)) for (const r of Object.values(db[col])) if (r._dirty) {
         const { _dirty, ...data } = r;
         pendientes.push({ id: r.id, coleccion: col, data, updated_at: r.updatedAt, deleted: !!r.deleted });
       }
@@ -164,7 +191,7 @@ export function sincronizar() {
       }
       pendientes.forEach(p => { if (db[p.coleccion][p.id]?.updatedAt === p.updated_at) db[p.coleccion][p.id]._dirty = false; });
       // 3) Fotos de productos (de a pocas, son pesadas)
-      const fotos = await Fotos.pendientes().catch(() => []);
+      const fotos = (await Fotos.pendientes().catch(() => []));
       for (let i = 0; i < fotos.length; i += 10) {
         const lote = fotos.slice(i, i + 10);
         await rest('registros?on_conflict=id', { method: 'POST', headers: { Prefer: 'resolution=merge-duplicates,return=minimal' },

@@ -56,7 +56,7 @@ export const vacio = (img, texto, accion = '') => `<div class="vacio">${ilus(img
 export const opciones = (obj, sel) => Object.entries(obj).map(([k, v]) => `<option value="${k}" ${k === sel ? 'selected' : ''}>${esc(v.label || v)}</option>`).join('');
 
 // ---------- datos ----------
-export const persona = id => S.obtener('personas', id) || { nombre: 'Persona eliminada' };
+export const persona = id => S.obtener('personas', id) || { nombre: S.rol() === 'inventario' ? 'Cliente' : 'Persona eliminada' };
 export const cuenta = id => S.obtener('cuentas', id);
 export const abonosDe = id => S.listar('abonos').filter(a => a.prestamoId === id);
 export const estadoDe = (p, corte) => C.estadoCuenta(p, abonosDe(p.id), corte || C.hoyISO(), dec());

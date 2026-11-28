@@ -110,3 +110,50 @@ export function gananciaConsignacion(c, movimientos = []) {
   });
   return { conCosto, esperada, realizada };
 }
+
+// ---------- Auditoría: muestreo AQL (ISO 2859-1 / ANSI Z1.4, inspección normal, nivel general II, muestreo simple) ----------
+export const AQL_NIVELES = [0.65, 1, 1.5, 2.5, 4, 6.5];
+const LETRAS = [['A', 2, 8, 2], ['B', 9, 15, 3], ['C', 16, 25, 5], ['D', 26, 50, 8], ['E', 51, 90, 13], ['F', 91, 150, 20], ['G', 151, 280, 32], ['H', 281, 500, 50],
+  ['J', 501, 1200, 80], ['K', 1201, 3200, 125], ['L', 3201, 10000, 200], ['M', 10001, 35000, 315], ['N', 35001, 150000, 500], ['P', 150001, 500000, 800], ['Q', 500001, Infinity, 1250]];
+// Fila (letra) donde cada AQL tiene su primer plan Ac=0; desde ahí la tabla sigue el patrón ↑, ↓, 1, 2, 3, 5, 7, 10, 14, 21.
+const INICIO_AC0 = { 0.65: 5, 1: 4, 1.5: 3, 2.5: 2, 4: 1, 6.5: 0 };
+const SERIE_AC = [1, 2, 3, 5, 7, 10, 14, 21];
+
+/** Plan de muestreo para un lote de N ítems: { letra, n, ac, re, completo } */
+export function planAQL(N, aql) {
+  N = Math.max(0, Math.floor(N));
+  if (N <= 1) return { letra: '-', letraPlan: '-', n: N, ac: 0, re: 1, completo: true };
+  const c0 = INICIO_AC0[aql];
+  if (c0 === undefined) throw new Error('Nivel AQL no soportado: ' + aql);
+  const i = Math.max(0, LETRAS.findIndex(l => N >= l[1] && N <= l[2]));
+  let j, ac;
+  if (i <= c0) { j = c0; ac = 0; }              // ↓ o primer plan Ac=0
+  else if (i === c0 + 1) { j = c0; ac = 0; }     // ↑
+  else if (i === c0 + 2) { j = c0 + 3; ac = 1; } // ↓
+  else { let k = i - (c0 + 3); j = i; if (k > 7) { k = 7; j = c0 + 10; } ac = SERIE_AC[k]; }
+  const nPlan = LETRAS[j][3];
+  return { letra: LETRAS[i][0], letraPlan: LETRAS[j][0], n: Math.min(nPlan, N), ac, re: ac + 1, completo: nPlan >= N };
+}
+
+/** Elige `n` elementos al azar sin repetir (con generador criptográfico si existe). */
+export function muestraAleatoria(lista, n, azar = null) {
+  const a = [...lista];
+  const rnd = azar || (k => { if (globalThis.crypto?.getRandomValues) { const u = new Uint32Array(1); globalThis.crypto.getRandomValues(u); return u[0] % k; } return Math.floor(Math.random() * k); });
+  const m = Math.min(n, a.length);
+  for (let i = 0; i < m; i++) { const j = i + rnd(a.length - i); [a[i], a[j]] = [a[j], a[i]]; }
+  return a.slice(0, m);
+}
+
+/** Califica una auditoría terminada. items: [{ sistema, fisico, costo }] */
+export function calificarAuditoria(items, plan) {
+  const contados = items.filter(x => x.fisico !== '' && x.fisico != null);
+  const d = contados.filter(x => Number(x.fisico) !== Number(x.sistema)).length;
+  const totalSis = contados.reduce((s, x) => s + Math.abs(Number(x.sistema)), 0);
+  const difAbs = contados.reduce((s, x) => s + Math.abs(Number(x.fisico) - Number(x.sistema)), 0);
+  const valor = contados.reduce((s, x) => s + (Number(x.fisico) - Number(x.sistema)) * Number(x.costo || 0), 0);
+  const exItems = contados.length ? ((contados.length - d) / contados.length) * 100 : 0;
+  const exUnid = totalSis ? Math.max(0, (1 - difAbs / totalSis) * 100) : (difAbs ? 0 : 100);
+  const aprobado = d <= plan.ac;
+  const nota = exItems >= 98 ? 'Excelente' : exItems >= 95 ? 'Buena' : exItems >= 90 ? 'Regular' : 'Deficiente';
+  return { contados: contados.length, defectuosos: d, aprobado, exactitudItems: Math.round(exItems * 10) / 10, exactitudUnidades: Math.round(exUnid * 10) / 10, valorDiferencia: valor, nota };
+}

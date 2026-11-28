@@ -13,6 +13,9 @@ import { editarPersona, editarCuenta, editarPrestamista } from './editores.js';
 import { abrirPagare, pagareDe, chipPagare, verificarPagares } from './pagare-ui.js';
 import { vistaInformes } from './informes.js';
 import { vistaInventario, verPorVencer, diasAlerta } from './inventario-ui.js';
+import { seccionUsuarios, ROLES } from './usuarios-ui.js';
+import { vistaAuditoria } from './auditoria.js';
+import { dialogoCarga } from './plantilla-ui.js';
 import { infoInventario } from './excel.js';
 import * as INV from './inventario.js';
 import { sincronizarAgenda, programarAgenda, estadoLocal } from './recordatorios.js';
@@ -20,14 +23,27 @@ import { sincronizarAgenda, programarAgenda, estadoLocal } from './recordatorios
 aplicarUsura();
 
 // ---------- navegación ----------
-q('#nav').innerHTML = `<div class="logo"><img src="icons/icon.svg" alt="">Mis Préstamos</div>
-  <a href="#/" data-r="">${icon('inicio')}<span>Inicio</span></a>
-  <a href="#/cartera" data-r="cartera">${icon('lista')}<span>Cartera</span></a>
-  <a href="#" data-r="nuevo" class="nav-new" id="navNuevo" aria-label="Registrar">${icon('mas')}<span>Registrar</span></a>
-  <a href="#/personas" data-r="personas">${icon('personas')}<span>Personas</span></a>
-  <a href="#/informes" data-r="informes" class="solo-escritorio">${icon('calendario')}<span>Informes</span></a>
-  <a href="#/mas" data-r="mas">${icon('ajustes')}<span>Más</span></a>`;
-q('#navNuevo').onclick = e => { e.preventDefault(); elegirNuevo(); };
+let navRol = null;
+function construirNav() {
+  const r = S.rol();
+  if (r === navRol) return;
+  navRol = r;
+  q('#nav').hidden = r === 'sin_acceso';
+  q('#nav').innerHTML = r === 'inventario'
+    ? `<div class="logo"><img src="icons/icon.svg" alt="">Inventario</div>
+      <a href="#/inventario" data-r="inventario">${icon('lista')}<span>Inventario</span></a>
+      <a href="#/auditoria" data-r="auditoria">${icon('check')}<span>Auditoría</span></a>
+      <a href="#/ajustes" data-r="ajustes">${icon('ajustes')}<span>Ajustes</span></a>`
+    : `<div class="logo"><img src="icons/icon.svg" alt="">Mis Préstamos</div>
+      <a href="#/" data-r="">${icon('inicio')}<span>Inicio</span></a>
+      <a href="#/cartera" data-r="cartera">${icon('lista')}<span>Cartera</span></a>
+      <a href="#" data-r="nuevo" class="nav-new" id="navNuevo" aria-label="Registrar">${icon('mas')}<span>Registrar</span></a>
+      <a href="#/personas" data-r="personas">${icon('personas')}<span>Personas</span></a>
+      <a href="#/informes" data-r="informes" class="solo-escritorio">${icon('calendario')}<span>Informes</span></a>
+      <a href="#/mas" data-r="mas">${icon('ajustes')}<span>Más</span></a>`;
+  q('#navNuevo')?.addEventListener('click', e => { e.preventDefault(); elegirNuevo(); });
+}
+construirNav();
 function elegirNuevo() {
   modal(`<h2>¿Qué quieres registrar?</h2><div class="opciones">
     <a class="opcion" href="#/nuevo"><span class="ic t-lav">${icon('dinero')}</span><span><b>Préstamo de dinero</b><small>Con interés, cuotas, mora y pagaré.</small></span></a>
@@ -36,11 +52,15 @@ function elegirNuevo() {
 }
 
 const rutas = { '': inicio, cartera, prestamos: cartera, nuevo: () => formPrestamo(), 'nueva-consignacion': () => formConsignacion(), editar: id => (esCons(S.obtener('prestamos', id) || {}) ? formConsignacion(id) : formPrestamo(id)),
-  prestamo: detalle, personas, cuentas, ajustes: vistaAjustes, mas, informes: vistaInformes, inventario: vistaInventario };
+  prestamo: detalle, personas, cuentas, ajustes: vistaAjustes, mas, informes: vistaInformes, inventario: vistaInventario, auditoria: vistaAuditoria };
 function pintar() {
-  const [r, id] = location.hash.replace(/^#\/?/, '').split('#')[0].split('/');
+  let [r, id] = location.hash.replace(/^#\/?/, '').split('#')[0].split('/');
   $app.onclick = null;
-  const activa = { cuentas: 'mas', ajustes: 'mas', inventario: 'mas', prestamo: 'cartera', prestamos: 'cartera', editar: 'nuevo', 'nueva-consignacion': 'nuevo' }[r] ?? r;
+  construirNav();
+  const rolActual = S.rol();
+  if (rolActual === 'sin_acceso') return vistaSinAcceso();
+  if (rolActual === 'inventario' && !['inventario', 'auditoria', 'ajustes'].includes(r)) { r = 'inventario'; id = undefined; if (location.hash !== '#/inventario') history.replaceState(null, '', '#/inventario'); }
+  const activa = rolActual === 'inventario' ? r : { cuentas: 'mas', ajustes: 'mas', inventario: 'mas', auditoria: 'mas', prestamo: 'cartera', prestamos: 'cartera', editar: 'nuevo', 'nueva-consignacion': 'nuevo' }[r] ?? r;
   qa('#nav a').forEach(a => a.classList.toggle('on', a.dataset.r === (activa || '')));
   (rutas[r] || inicio)(id ? decodeURIComponent(id) : undefined);
 }
@@ -52,6 +72,14 @@ S.onChange(() => {
   clearTimeout(renderPend);
   renderPend = setTimeout(() => { if (!q('[data-edit]') && q('#modal').hidden) pintar(); }, 200);
 });
+
+// ---------- SIN ACCESO ----------
+function vistaSinAcceso() {
+  $app.innerHTML = `<div class="panel" style="text-align:center;padding:30px 20px;margin-top:40px">${ilus('gente')}<h1 class="paso-tit">Este usuario ya no tiene acceso</h1>
+    <p class="muted">La administradora terminó el acceso de este usuario. Los datos que quedaron en este dispositivo ya no se actualizan.</p>
+    <div class="acciones" style="justify-content:center"><button class="btn pri" id="borrarLocal">${icon('borrar')}Borrar los datos de este dispositivo</button></div></div>`;
+  q('#borrarLocal').onclick = async () => { await S.borrarDatosLocales(); location.hash = '#/'; location.reload(); };
+}
 
 // ---------- INICIO ----------
 function filaPrestamo({ p, e }) {
@@ -397,12 +425,29 @@ function cuentas() {
 }
 
 function mas() {
-  const tiles = [['#/inventario', 'lista', 't-durazno', 'Inventario de mercancía', 'Productos con foto, lotes, vencimientos y Excel'], ['#/informes', 'calendario', 't-cielo', 'Informes', 'Flujo de caja y personas en mora'], ['#/ajustes', 'ajustes', 't-lav', 'Ajustes', 'Tus datos, quién presta, tasa de usura, correo'], ['#/cuentas', 'banco', 't-menta', 'Mis cuentas', 'Bancos, billeteras y efectivo'], ['#/ajustes#recordatorios', 'correo', 't-mant', 'Recordatorios', 'Envío automático antes de cada pago']];
+  const tiles = [['#/inventario', 'lista', 't-durazno', 'Inventario de mercancía', 'Productos con foto, lotes, vencimientos y Excel'], ['#/auditoria', 'check', 't-menta', 'Auditoría de inventario', 'Muestra aleatoria AQL, conteo físico e historial'], ['#/informes', 'calendario', 't-cielo', 'Informes', 'Flujo de caja y personas en mora'], ['#/ajustes', 'ajustes', 't-lav', 'Ajustes', 'Tus datos, quién presta, tasa de usura, correo'], ['#/cuentas', 'banco', 't-menta', 'Mis cuentas', 'Bancos, billeteras y efectivo'], ['#/ajustes#recordatorios', 'correo', 't-mant', 'Recordatorios', 'Envío automático antes de cada pago']];
   $app.innerHTML = `<div class="cabecera"><div><h1>Más</h1></div></div><div class="opciones">${tiles.map(([h, ic, t, ti, de]) => `<a class="opcion" href="${h}"><span class="ic ${t}">${icon(ic)}</span><span><b>${ti}</b><small>${de}</small></span></a>`).join('')}</div>`;
 }
 
 // ---------- AJUSTES ----------
+function vistaAjustesInventario() {
+  const sc = S.syncCfg();
+  $app.innerHTML = `<div class="cabecera"><div><h1>Ajustes</h1><p>Conectado para hacer el inventario.</p></div></div>
+    <section class="seccion-aj"><div class="t"><span class="avatar" style="background:var(--menta);color:var(--menta-t)">${icon('nube')}</span><b>Sincronización</b></div>
+      <p>Conectado como <b>${esc(sc.session?.email || '')}</b>${sc.nombre ? ` (${esc(sc.nombre)})` : ''}, con acceso solo al <b>inventario y la auditoría</b>. ${esc(S.syncEstado.msg)}</p>
+      <div class="acciones"><button class="btn pri" id="syncYa">${icon('nube')}Sincronizar ahora</button><button class="btn dan" id="descInv">Terminar y borrar datos de este dispositivo</button></div>
+      <p class="hint">Antes de terminar, pulsa "Sincronizar ahora" para que todo lo que registraste llegue a la administradora.</p></section>`;
+  q('#syncYa').onclick = ev => conBoton(ev.currentTarget, async () => { await S.sincronizar(); toast('Sincronizado'); pintar(); });
+  q('#descInv').onclick = async () => {
+    if (!await confirmar('Se sincronizará por última vez y luego se borrarán los datos de este dispositivo.', 'Terminar')) return;
+    try { await S.sincronizar(); } catch { /* si falla, igual se pregunta */ }
+    if (S.syncEstado.ok === false && !await confirmar('No se pudo sincronizar. Si borras ahora, se perderá lo que no se haya enviado. ¿Borrar de todas formas?', 'Borrar')) return;
+    await S.borrarDatosLocales(); location.hash = '#/'; location.reload();
+  };
+}
+
 function vistaAjustes() {
+  if (S.rol() === 'inventario') return vistaAjustesInventario();
   const a = aj(), sc = S.syncCfg(), u = usuraVigente(), tabla = tablaUsura(), ag = estadoLocal();
   const sec = (ic, tono, tit, cont, id = '') => `<section class="seccion-aj" ${id ? `id="${id}"` : ''}><div class="t"><span class="avatar" style="background:var(--${tono});color:var(--${tono}-t, var(--lav-osc))">${icon(ic)}</span><b>${tit}</b></div>${cont}</section>`;
   $app.innerHTML = `<a class="volver" href="#/mas">${icon('atras')}Más</a><div class="cabecera"><div><h1>Ajustes</h1><p>Tus datos, quién presta, tasa máxima, correo, recordatorios y respaldos.</p></div></div>
@@ -417,7 +462,7 @@ function vistaAjustes() {
       return sec('lista', 'durazno', 'Inventario de mercancía', `<p class="muted">Productos con foto, referencia, código de barras, costo, precio y lotes con vencimiento. Al registrar una consignación eliges los productos de aquí.</p>
       <div class="linea-res"><span>Productos</span><span>${inf.length}</span></div><div class="linea-res"><span>Unidades en bodega</span><span>${und}</span></div><div class="linea-res"><span>Unidades en consignación</span><span>${cons}</span></div>
       <div class="f2"><div><label for="aVen">Avisar vencimientos con (días de anticipación)</label><input id="aVen" name="diasAlertaVencimiento" type="number" min="1" max="365" value="${esc(a.diasAlertaVencimiento ?? 30)}"></div></div>
-      <div class="acciones"><a class="btn pri" href="#/inventario">${icon('lista')}Abrir inventario</a></div>`, 'inventario'); })()}
+      <div class="acciones"><a class="btn pri" href="#/inventario">${icon('lista')}Abrir inventario</a><button class="btn" id="ajCarga">${icon('mas')}Cargar en bloque</button><a class="btn" href="#/auditoria">${icon('check')}Auditoría</a></div>`, 'inventario'); })()}
     ${sec('correo', 'cielo', 'Correo para enviar los PDF', `<p class="muted">Los correos salen desde la cuenta de Gmail dedicada donde publicaste el servicio.</p>
       <label for="aUrl">Dirección del servicio</label><input id="aUrl" name="mailerUrl" value="${esc(a.mailerUrl)}" placeholder="https://script.google.com/macros/s/…/exec">
       <label for="aTok">Clave secreta (token)</label><input id="aTok" name="mailerToken" type="password" value="${esc(a.mailerToken)}">
@@ -440,16 +485,17 @@ function vistaAjustes() {
     <div class="tabla" style="margin-top:10px;max-height:220px"><table><thead><tr><th>Mes</th><th class="num">Usura E.A.</th><th class="num">Mensual</th></tr></thead><tbody>${Object.keys(tabla).sort().reverse().map(k => `<tr><td>${esc(mesTexto(k))}</td><td class="num">${tabla[k]}%</td><td class="num">${C.eaAMensual(tabla[k]).toFixed(2)}%</td></tr>`).join('')}</tbody></table></div>
     <form id="fu" class="f3" style="align-items:end"><div><label for="uMes">Mes</label><input id="uMes" type="month" value="${u.mes}" required></div><div><label for="uVal">% E.A.</label><input id="uVal" type="number" step="0.01" min="1" max="100" required></div><div><button class="btn sm" style="margin-bottom:4px">Guardar a mano</button></div></form>`, 'usura')}
   ${sec('nube', 'menta', 'Sincronizar celular y computador', S.syncActiva()
-    ? `<p>Conectado como <b>${esc(sc.session?.email || '')}</b>. ${esc(S.syncEstado.msg)}${sc.ultima ? `. Última vez: ${new Date(sc.ultima).toLocaleString(a.locale)}` : ''}</p>
+    ? `<p>Conectado como <b>${esc(sc.session?.email || '')}</b> · ${esc(ROLES[S.rol()]?.label || '')}. ${esc(S.syncEstado.msg)}${sc.ultima ? `. Última vez: ${new Date(sc.ultima).toLocaleString(a.locale)}` : ''}</p>
       <div class="acciones"><button class="btn pri" id="syncYa">${icon('nube')}Sincronizar ahora</button><button class="btn dan" id="desc">Desconectar este dispositivo</button></div>`
     : `<p class="muted">Opcional. Si no lo activas, los datos quedan solo en este dispositivo (guía, paso 3).</p><form id="fs">
       <label for="sUrl">Dirección del proyecto Supabase</label><input id="sUrl" name="url" required placeholder="https://xxxx.supabase.co" value="${esc(sc.url || '')}">
       <label for="sKey">Clave pública (anon o publishable)</label><input id="sKey" name="key" required value="${esc(sc.key || '')}">
       <div class="f2"><div><label for="sMail">Tu correo de usuario</label><input id="sMail" name="email" type="email" required></div><div><label for="sPass">Contraseña</label><input id="sPass" name="password" type="password" required></div></div>
       <div class="acciones"><button class="btn pri" id="con">${icon('nube')}Conectar y sincronizar</button></div></form>`)}
+  ${S.rol() === 'admin' ? sec('personas', 'lav-cl', 'Usuarios y dispositivos', '<div id="usuariosCont"></div>', 'usuarios') : ''}
   ${sec('respaldo', 'mant', 'Copia de seguridad', `<p class="muted">Descarga una copia de tus datos de vez en cuando. Al importar, se combinan con los actuales; no se borra nada.</p>
     <div class="acciones"><button class="btn" id="exp">${icon('respaldo')}Descargar copia</button><label class="btn" style="margin:0">Importar copia<input type="file" id="imp" accept=".json,application/json" hidden></label></div>`)}
-  <p class="muted" style="text-align:center">Versión 2.2. En este dispositivo: ${S.listar('prestamos').length} operaciones y ${S.listar('abonos').length} movimientos.</p>`;
+  <p class="muted" style="text-align:center">Versión 2.3. En este dispositivo: ${S.listar('prestamos').length} operaciones y ${S.listar('abonos').length} movimientos.</p>`;
 
   if (location.hash.includes('#recordatorios')) setTimeout(() => q('#recordatorios')?.scrollIntoView(), 50);
   // Los ajustes se guardan solos al cambiar cada campo (y también con el botón).
@@ -490,6 +536,7 @@ function vistaAjustes() {
       ${r.ultimos?.length ? `<h3>Últimos enviados</h3><ul>${r.ultimos.slice(0, 10).map(x => `<li>${new Date(x.en).toLocaleString(aj().locale)}</li>`).join('')}</ul>` : ''}<div class="acciones"><button class="btn ghost" data-cerrar>Cerrar</button></div>`);
   });
   q('#addPrest').onclick = () => editarPrestamista(null);
+  q('#ajCarga')?.addEventListener('click', () => dialogoCarga(pintar));
   $app.onclick = async e => {
     const b = e.target.closest('button'); if (!b) return;
     if (b.dataset.edp) editarPrestamista(S.obtener('prestamistas', b.dataset.edp));
@@ -509,6 +556,7 @@ function vistaAjustes() {
   });
   q('#syncYa')?.addEventListener('click', ev => conBoton(ev.currentTarget, async () => { await S.sincronizar(); toast('Sincronizado'); pintar(); }));
   q('#desc')?.addEventListener('click', async () => { if (await confirmar('Tus datos se quedan en este dispositivo, pero dejará de sincronizar.', 'Desconectar')) { S.desconectar(); pintar(); } });
+  if (q('#usuariosCont')) seccionUsuarios(q('#usuariosCont'), pintar);
   q('#exp').onclick = () => {
     const blob = new Blob([S.exportarJSON()], { type: 'application/json' });
     const a2 = document.createElement('a'); a2.href = URL.createObjectURL(blob); a2.download = `respaldo_prestamos_${C.hoyISO()}.json`; a2.click();

@@ -6,7 +6,7 @@ import { aj, persona, abonosDe } from './comun.js';
 
 const EXCELJS = 'https://cdn.jsdelivr.net/npm/exceljs@4.4.0/dist/exceljs.min.js';
 let carga = null;
-function cargar() {
+export function cargar() {
   if (window.ExcelJS) return Promise.resolve();
   carga = carga || new Promise((ok, mal) => { const s = document.createElement('script'); s.src = EXCELJS; s.onload = ok; s.onerror = () => { carga = null; mal(new Error('No se pudo cargar el generador de Excel (¿sin internet la primera vez?)')); }; document.head.appendChild(s); });
   return carga;

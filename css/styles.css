@@ -311,3 +311,13 @@ tr.fila-extra td { background: var(--lav-cl); color: var(--lav-osc); font-weight
 .sel-lista { max-height: 52vh; overflow: auto; }
 .sel-prod.agotado { opacity: .5; }
 .sel-prod input.mini { width: 78px; }
+
+/* Auditoría */
+.fila.conteo input.mini { width: 92px; text-align: right; }
+.fila.conteo.hecho { background: #f1faf5; }
+.fila-dif td { background: #fdf0f3; }
+.resultado-aud { border-radius: 18px; padding: 14px 16px; margin-bottom: 10px; }
+.resultado-aud.ok { background: var(--menta); color: var(--menta-t); } .resultado-aud.bad { background: var(--rosa); color: var(--rosa-t); }
+.resultado-aud .r1 { display: flex; align-items: center; gap: 8px; font-size: 20px; font-weight: 700; flex-wrap: wrap; }
+.resultado-aud .r1 svg { width: 22px; height: 22px; } .resultado-aud .r1 span { margin-left: auto; font-size: 15px; }
+.resultado-aud p { margin: 6px 0 0; font-size: 14px; }

@@ -4,6 +4,7 @@ import * as I from './inventario.js';
 import { icon, ilus } from './ui.js';
 import { guardarFoto, borrarFoto, obtenerFoto, pintarMinis } from './fotos.js';
 import { escanear } from './escaner.js';
+import { dialogoCarga } from './plantilla-ui.js';
 import { excelInventario, descargar, infoInventario, MIME_XLSX } from './excel.js';
 import { enviarCorreo, plantilla } from './email.js';
 import { $app, esc, q, qa, aj, money, F, Fc, num, toast, modal, confirmar, conBoton, vacio, render, persona } from './comun.js';
@@ -38,7 +39,7 @@ export function vistaInventario() {
         <div class="tile t-durazno"><div class="et">${icon('personas')}En consignación (precio)</div><div class="val">${money(tot.cons)}</div></div>
         <button class="tile t-rosa tile-btn" id="verAlertas"><div class="et">${icon('alerta')}Vencen en ${dias} días</div><div class="val">${pv.length} lote(s)</div></button>
       </div>
-      <div class="acciones"><button class="btn" id="excel">${icon('respaldo')}Excel del inventario</button></div>
+      <div class="acciones"><button class="btn" id="excel">${icon('respaldo')}Excel del inventario</button><button class="btn" id="carga">${icon('mas')}Cargar en bloque (plantilla)</button><a class="btn" href="#/auditoria">${icon('check')}Auditoría</a></div>
       <div class="fila-campo" style="margin-top:6px"><div class="buscar">${icon('buscar')}<input id="bInv" type="search" placeholder="Buscar por nombre, referencia o código" value="${esc(filtroInv.texto)}"></div><button class="btn" id="scanBuscar" aria-label="Escanear">${icon('barras')}</button></div>
       <div class="filtros"><button data-cat="" class="${!filtroInv.categoria && !filtroInv.soloAlerta ? 'on' : ''}">Todos</button>${filtroInv.soloAlerta ? '<button class="on" data-alerta>Por vencer ✕</button>' : ''}${categorias().map(c => `<button data-cat="${esc(c)}" class="${filtroInv.categoria === c ? 'on' : ''}">${esc(c)}</button>`).join('')}</div>
       ${lista.length ? `<div class="lista">${lista.map(({ producto: p, disponible, enConsignacion, proximoVence }) => `<button class="fila fila-btn" data-prod="${p.id}">${miniHTML(p.fotoId)}
@@ -59,6 +60,7 @@ export function vistaInventario() {
     q('[data-alerta]')?.addEventListener('click', () => { filtroInv.soloAlerta = false; pintar(); });
     q('#verAlertas').onclick = () => verPorVencer();
     q('#excel').onclick = () => dialogoExcel();
+    q('#carga').onclick = () => dialogoCarga(pintar);
     $app.onclick = e => { const b = e.target.closest('[data-prod]'); if (b) editarProducto(S.obtener('productos', b.dataset.prod), pintar); };
   };
   pintar();
@@ -80,11 +82,11 @@ function dialogoExcel() {
     <div class="opciones" style="grid-template-columns:1fr 1fr">
       <label class="opcion"><input type="radio" name="fotos" value="no" checked><span><b>Sin fotos</b><small>Más liviano y fácil de filtrar.</small></span></label>
       <label class="opcion"><input type="radio" name="fotos" value="si"><span><b>Con fotos</b><small>Miniatura de cada producto.</small></span></label></div>
-    <label for="exPara">Enviar a</label><input id="exPara" type="email" value="${esc(para)}" placeholder="tu correo">
-    <div class="acciones"><button class="btn pri" id="exEnviar">${icon('correo')}Enviar por correo</button><button class="btn" id="exDesc">${icon('respaldo')}Descargar</button><button class="btn ghost" data-cerrar>Cancelar</button></div>`, (box, cerrar) => {
+    ${S.rol() === 'inventario' ? '' : `<label for="exPara">Enviar a</label><input id="exPara" type="email" value="${esc(para)}" placeholder="tu correo">`}
+    <div class="acciones">${S.rol() === 'inventario' ? '' : `<button class="btn pri" id="exEnviar">${icon('correo')}Enviar por correo</button>`}<button class="btn" id="exDesc">${icon('respaldo')}Descargar</button><button class="btn ghost" data-cerrar>Cancelar</button></div>`, (box, cerrar) => {
     const opc = () => ({ conFotos: q('[name=fotos]:checked', box).value === 'si', diasAlerta: diasAlerta() });
     q('#exDesc', box).onclick = ev => conBoton(ev.currentTarget, async () => { const x = await excelInventario(opc()); descargar(x); cerrar(); toast('Excel descargado'); });
-    q('#exEnviar', box).onclick = ev => conBoton(ev.currentTarget, async () => {
+    q('#exEnviar', box)?.addEventListener('click', ev => conBoton(ev.currentTarget, async () => {
       const to = q('#exPara', box).value.trim();
       if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(to)) throw new Error('Escribe un correo válido');
       const x = await excelInventario(opc());
@@ -95,7 +97,7 @@ function dialogoExcel() {
       await enviarCorreo({ to, asunto: `Inventario a la fecha · ${F(new Date().toISOString().slice(0, 10))}`, html, text: filas.map(f => f.join(': ')).join('\n'),
         adjunto: { base64: x.base64, nombre: x.nombre, tipo: MIME_XLSX } }, aj());
       cerrar(); toast(`Excel enviado a ${to}`);
-    });
+    }));
   });
 }
 
