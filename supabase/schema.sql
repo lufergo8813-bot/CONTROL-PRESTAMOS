@@ -1,5 +1,5 @@
 -- =====================================================================
--- Control de Préstamos: base de datos de sincronización (versión 3: usuarios y permisos)
+-- Control de Préstamos: base de datos de sincronización (versión 4: usuarios, permisos y vendedores)
 -- Ejecutar en Supabase: SQL Editor > New query > pegar TODO > Run.
 -- Se puede ejecutar varias veces: no borra datos.
 -- La administradora es el PRIMER usuario creado en Authentication > Users.
@@ -20,7 +20,7 @@ create index if not exists registros_prestamo_idx on public.registros ((data->>'
 
 alter table public.registros drop constraint if exists registros_coleccion_check;
 alter table public.registros add constraint registros_coleccion_check
-  check (coleccion in ('personas','cuentas','prestamos','abonos','envios','ajustes','prestamistas','pagares','productos','fotos','auditorias'));
+  check (coleccion in ('personas','cuentas','prestamos','abonos','envios','ajustes','prestamistas','pagares','productos','fotos','auditorias','reportes','vista_vendedor'));
 
 -- ---------- 2. Usuarios del espacio ----------
 create table if not exists public.administradores (
@@ -36,6 +36,9 @@ create table if not exists public.miembros (
   creado      timestamptz not null default now(),
   actualizado timestamptz not null default now()
 );
+alter table public.miembros add column if not exists persona_id text; -- vendedor: la persona (deudor) que es
+alter table public.miembros drop constraint if exists miembros_rol_check;
+alter table public.miembros add constraint miembros_rol_check check (rol in ('socio','inventario','vendedor'));
 alter table public.administradores enable row level security;
 alter table public.miembros enable row level security;
 revoke all on public.administradores from anon, authenticated;
@@ -45,7 +48,7 @@ revoke all on public.miembros from anon, authenticated;
 insert into public.administradores (user_id)
 select id from auth.users where not exists (select 1 from public.administradores) order by created_at limit 1;
 
--- Rol del usuario: 'admin', 'socio', 'inventario' o 'sin_acceso'
+-- Rol del usuario: 'admin', 'socio', 'inventario', 'vendedor' o 'sin_acceso'
 create or replace function public.rol_de(uid uuid) returns text
 language sql stable security definer set search_path = public as $$
   select case
@@ -63,14 +66,35 @@ language sql stable security definer set search_path = public as $$
   end
 $$;
 
+-- Persona (deudor) vinculada al vendedor actual
+create or replace function public.persona_de(uid uuid) returns text
+language sql stable security definer set search_path = public as $$
+  select persona_id from public.miembros where user_id = uid and activo and rol = 'vendedor'
+$$;
+
+-- ¿La consignación p_prestamo es del vendedor (persona p_persona) en el espacio p_owner?
+create or replace function public.es_consignacion_de(p_prestamo text, p_persona text, p_owner uuid) returns boolean
+language sql stable security definer set search_path = public as $$
+  select p_persona is not null and exists (select 1 from public.registros r2
+    where r2.id = p_prestamo and r2.user_id = p_owner and r2.coleccion = 'prestamos'
+      and r2.data->>'clase' = 'consignacion' and r2.data->>'personaId' = p_persona and not r2.deleted)
+$$;
+
 -- ¿Puede el usuario actual leer o escribir este registro?
-create or replace function public.puede(p_coleccion text, p_data jsonb, p_owner uuid, p_escribir boolean) returns boolean
+create or replace function public.puede_reg(p_id text, p_coleccion text, p_data jsonb, p_owner uuid, p_escribir boolean) returns boolean
 language plpgsql stable security definer set search_path = public as $$
 declare
   r text := public.rol_de(auth.uid());
   esp uuid := public.espacio_de(auth.uid());
+  pid text;
 begin
   if esp is null or p_owner is distinct from esp then return false; end if;
+  -- la vista del vendedor solo la escribe el servidor
+  if p_coleccion = 'vista_vendedor' then
+    if p_escribir or r <> 'vendedor' then return false; end if;
+    pid := public.persona_de(auth.uid());
+    return p_data->>'tipo' = 'ajustes' or (pid is not null and p_data->>'personaId' = pid);
+  end if;
   if r in ('admin', 'socio') then return true; end if;
   if r = 'inventario' then
     if p_coleccion in ('productos', 'fotos', 'auditorias') then return true; end if;
@@ -80,6 +104,21 @@ begin
     if p_coleccion = 'abonos' and exists (
       select 1 from public.registros r2
       where r2.id = p_data->>'prestamoId' and r2.user_id = p_owner and r2.data->>'clase' = 'consignacion') then return true; end if;
+    return false;
+  end if;
+  if r = 'vendedor' then
+    pid := public.persona_de(auth.uid());
+    if pid is null then return false; end if;
+    if p_coleccion = 'reportes' then
+      return public.es_consignacion_de(p_data->>'prestamoId', pid, p_owner) and (not p_escribir or p_data->>'estado' = 'pendiente');
+    end if;
+    if p_escribir then return false; end if;
+    if p_coleccion = 'abonos' then return public.es_consignacion_de(p_data->>'prestamoId', pid, p_owner); end if;
+    if p_coleccion = 'fotos' then
+      return exists (select 1 from public.registros r2 where r2.user_id = p_owner and r2.coleccion = 'prestamos' and not r2.deleted
+        and r2.data->>'clase' = 'consignacion' and r2.data->>'personaId' = pid
+        and r2.data->'productos' @> jsonb_build_array(jsonb_build_object('fotoId', p_id)));
+    end if;
   end if;
   return false;
 end $$;
@@ -109,11 +148,45 @@ drop policy if exists "leer" on public.registros;
 drop policy if exists "insertar" on public.registros;
 drop policy if exists "actualizar" on public.registros;
 create policy "leer" on public.registros for select to authenticated
-  using (public.puede(coleccion, data, user_id, false));
+  using (public.puede_reg(id, coleccion, data, user_id, false));
 create policy "insertar" on public.registros for insert to authenticated
-  with check (public.puede(coleccion, data, coalesce(user_id, public.espacio_de(auth.uid())), true));
+  with check (public.puede_reg(id, coleccion, data, coalesce(user_id, public.espacio_de(auth.uid())), true));
 create policy "actualizar" on public.registros for update to authenticated
-  using (public.puede(coleccion, data, user_id, true)) with check (public.puede(coleccion, data, user_id, true));
+  using (public.puede_reg(id, coleccion, data, user_id, true)) with check (public.puede_reg(id, coleccion, data, user_id, true));
+drop function if exists public.puede(text, jsonb, uuid, boolean); -- versión anterior
+
+-- ---------- 3b. Vista del vendedor: copia de sus consignaciones SIN costo ni notas internas ----------
+create or replace function public.espejo_vendedor() returns trigger
+language plpgsql security definer set search_path = public as $$
+begin
+  if new.coleccion = 'prestamos' and new.data->>'clase' = 'consignacion' then
+    insert into public.registros (id, user_id, coleccion, data, updated_at, deleted)
+    values ('vv:' || new.id, new.user_id, 'vista_vendedor', jsonb_strip_nulls(jsonb_build_object(
+      'tipo', 'consignacion', 'prestamoId', new.id, 'clase', 'consignacion',
+      'personaId', new.data->'personaId',
+      'personaNombre', (select p.data->'nombre' from public.registros p where p.id = new.data->>'personaId' and p.user_id = new.user_id),
+      'codigo', new.data->'codigo', 'fecha', new.data->'fecha', 'fechaLimite', new.data->'fechaLimite', 'monto', new.data->'monto',
+      'cobraInteres', new.data->'cobraInteres', 'interes', new.data->'interes', 'mora', new.data->'mora', 'plan', new.data->'plan',
+      'prestadoPor', new.data->'prestadoPor',
+      'productos', coalesce((select jsonb_agg(jsonb_build_object('descripcion', e->'descripcion', 'cantidad', e->'cantidad',
+          'valorUnitario', e->'valorUnitario', 'vence', e->'vence', 'lote', e->'lote', 'fotoId', e->'fotoId') order by o)
+        from jsonb_array_elements(coalesce(new.data->'productos', '[]'::jsonb)) with ordinality as t(e, o)), '[]'::jsonb))),
+      new.updated_at, new.deleted)
+    on conflict (id) do update set data = excluded.data, updated_at = excluded.updated_at, deleted = excluded.deleted;
+  elsif new.coleccion = 'ajustes' then
+    insert into public.registros (id, user_id, coleccion, data, updated_at, deleted)
+    values ('vvaj:' || new.user_id, new.user_id, 'vista_vendedor', jsonb_strip_nulls(jsonb_build_object(
+      'tipo', 'ajustes', 'usura', new.data->'usura', 'moneda', new.data->'moneda', 'locale', new.data->'locale',
+      'decimales', new.data->'decimales', 'prestamistaNombre', new.data->'prestamistaNombre')), new.updated_at, false)
+    on conflict (id) do update set data = excluded.data, updated_at = excluded.updated_at;
+  end if;
+  return null;
+end $$;
+drop trigger if exists trg_espejo_vendedor on public.registros;
+create trigger trg_espejo_vendedor after insert or update on public.registros
+for each row when (new.coleccion in ('prestamos', 'ajustes')) execute function public.espejo_vendedor();
+-- crear la vista para lo que ya existe
+update public.registros set updated_at = updated_at where coleccion = 'ajustes' or (coleccion = 'prestamos' and data->>'clase' = 'consignacion');
 -- Sin política de DELETE: los borrados son lógicos (deleted = true).
 revoke all on public.registros from anon;
 grant select, insert, update on public.registros to authenticated;
@@ -122,7 +195,7 @@ grant select, insert, update on public.registros to authenticated;
 create or replace function public.mi_acceso() returns json
 language sql stable security definer set search_path = public as $$
   select json_build_object('rol', public.rol_de(auth.uid()), 'espacio', public.espacio_de(auth.uid()),
-    'nombre', (select nombre from public.miembros where user_id = auth.uid()))
+    'nombre', (select nombre from public.miembros where user_id = auth.uid()), 'persona', public.persona_de(auth.uid()))
 $$;
 
 create or replace function public.solo_admin() returns void
@@ -131,19 +204,24 @@ begin
   if public.rol_de(auth.uid()) <> 'admin' then raise exception 'Solo la administradora puede hacer esto.'; end if;
 end $$;
 
-create or replace function public.dar_acceso(p_email text, p_rol text, p_nombre text) returns json
+drop function if exists public.dar_acceso(text, text, text);
+create or replace function public.dar_acceso(p_email text, p_rol text, p_nombre text, p_persona text default null) returns json
 language plpgsql security definer set search_path = public, auth as $$
 declare uid uuid;
 begin
   perform public.solo_admin();
-  if p_rol not in ('socio', 'inventario') then raise exception 'Rol no válido.'; end if;
+  if p_rol not in ('socio', 'inventario', 'vendedor') then raise exception 'Rol no válido.'; end if;
+  if p_rol = 'vendedor' and not exists (select 1 from public.registros where id = p_persona and coleccion = 'personas' and user_id = auth.uid() and not deleted) then
+    raise exception 'Elige la persona registrada que corresponde a este vendedor (y sincroniza antes, si la acabas de crear).';
+  end if;
   select id into uid from auth.users where lower(email) = lower(trim(p_email));
   if uid is null then raise exception 'No existe un usuario con el correo %. Créelo primero en Supabase: Authentication > Users > Add user.', p_email; end if;
   if uid = auth.uid() or exists (select 1 from public.administradores where user_id = uid) then raise exception 'Ese usuario es administrador.'; end if;
   if exists (select 1 from public.miembros where user_id = uid and owner_id <> auth.uid()) then raise exception 'Ese usuario pertenece a otro espacio.'; end if;
-  insert into public.miembros (user_id, owner_id, email, nombre, rol, activo)
-  values (uid, auth.uid(), lower(trim(p_email)), nullif(trim(p_nombre), ''), p_rol, true)
-  on conflict (user_id) do update set rol = excluded.rol, nombre = coalesce(excluded.nombre, public.miembros.nombre), activo = true, actualizado = now();
+  insert into public.miembros (user_id, owner_id, email, nombre, rol, activo, persona_id)
+  values (uid, auth.uid(), lower(trim(p_email)), nullif(trim(p_nombre), ''), p_rol, true, case when p_rol = 'vendedor' then p_persona end)
+  on conflict (user_id) do update set rol = excluded.rol, nombre = coalesce(excluded.nombre, public.miembros.nombre), activo = true,
+    persona_id = excluded.persona_id, actualizado = now();
   return json_build_object('ok', true, 'user_id', uid);
 end $$;
 
@@ -155,14 +233,15 @@ begin
   delete from auth.sessions where user_id = p_user;
 end $$;
 
-create or replace function public.usuarios_del_espacio() returns table (user_id uuid, email text, nombre text, rol text, activo boolean, ultimo_ingreso timestamptz)
+drop function if exists public.usuarios_del_espacio();
+create or replace function public.usuarios_del_espacio() returns table (user_id uuid, email text, nombre text, rol text, activo boolean, ultimo_ingreso timestamptz, persona_id text)
 language plpgsql stable security definer set search_path = public, auth as $$
 begin
   perform public.solo_admin();
   return query
-    select u.id, u.email::text, 'Tú (administradora)'::text, 'admin'::text, true, u.last_sign_in_at from auth.users u where u.id = auth.uid()
+    select u.id, u.email::text, 'Tú (administradora)'::text, 'admin'::text, true, u.last_sign_in_at, null::text from auth.users u where u.id = auth.uid()
     union all
-    select m.user_id, m.email, m.nombre, m.rol, m.activo, u.last_sign_in_at
+    select m.user_id, m.email, m.nombre, m.rol, m.activo, u.last_sign_in_at, m.persona_id
     from public.miembros m join auth.users u on u.id = m.user_id where m.owner_id = auth.uid();
 end $$;
 
@@ -185,7 +264,7 @@ begin
     and (s.user_id = auth.uid() or s.user_id in (select m.user_id from public.miembros m where m.owner_id = auth.uid()));
 end $$;
 
-revoke all on function public.mi_acceso(), public.dar_acceso(text, text, text), public.quitar_acceso(uuid),
+revoke all on function public.mi_acceso(), public.dar_acceso(text, text, text, text), public.quitar_acceso(uuid),
   public.usuarios_del_espacio(), public.sesiones_del_espacio(), public.cerrar_sesion(uuid) from public, anon;
-grant execute on function public.mi_acceso(), public.dar_acceso(text, text, text), public.quitar_acceso(uuid),
+grant execute on function public.mi_acceso(), public.dar_acceso(text, text, text, text), public.quitar_acceso(uuid),
   public.usuarios_del_espacio(), public.sesiones_del_espacio(), public.cerrar_sesion(uuid) to authenticated;

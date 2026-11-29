@@ -16,6 +16,7 @@ import { vistaInventario, verPorVencer, diasAlerta } from './inventario-ui.js';
 import { seccionUsuarios, ROLES } from './usuarios-ui.js';
 import { vistaAuditoria } from './auditoria.js';
 import { dialogoCarga } from './plantilla-ui.js';
+import { vistaVendedor, bloqueReportes, rechazarReporte, avisoReportesInicio } from './vendedor.js';
 import { infoInventario } from './excel.js';
 import * as INV from './inventario.js';
 import { sincronizarAgenda, programarAgenda, estadoLocal } from './recordatorios.js';
@@ -29,7 +30,11 @@ function construirNav() {
   if (r === navRol) return;
   navRol = r;
   q('#nav').hidden = r === 'sin_acceso';
-  q('#nav').innerHTML = r === 'inventario'
+  q('#nav').innerHTML = r === 'vendedor'
+    ? `<div class="logo"><img src="icons/icon.svg" alt="">Mi mercancía</div>
+      <a href="#/vendedor" data-r="vendedor">${icon('caja')}<span>Mi mercancía</span></a>
+      <a href="#/ajustes" data-r="ajustes">${icon('ajustes')}<span>Ajustes</span></a>`
+    : r === 'inventario'
     ? `<div class="logo"><img src="icons/icon.svg" alt="">Inventario</div>
       <a href="#/inventario" data-r="inventario">${icon('lista')}<span>Inventario</span></a>
       <a href="#/auditoria" data-r="auditoria">${icon('check')}<span>Auditoría</span></a>
@@ -52,15 +57,16 @@ function elegirNuevo() {
 }
 
 const rutas = { '': inicio, cartera, prestamos: cartera, nuevo: () => formPrestamo(), 'nueva-consignacion': () => formConsignacion(), editar: id => (esCons(S.obtener('prestamos', id) || {}) ? formConsignacion(id) : formPrestamo(id)),
-  prestamo: detalle, personas, cuentas, ajustes: vistaAjustes, mas, informes: vistaInformes, inventario: vistaInventario, auditoria: vistaAuditoria };
+  prestamo: detalle, personas, cuentas, ajustes: vistaAjustes, mas, informes: vistaInformes, inventario: vistaInventario, auditoria: vistaAuditoria, vendedor: () => vistaVendedor() };
 function pintar() {
   let [r, id] = location.hash.replace(/^#\/?/, '').split('#')[0].split('/');
   $app.onclick = null;
   construirNav();
   const rolActual = S.rol();
   if (rolActual === 'sin_acceso') return vistaSinAcceso();
+  if (rolActual === 'vendedor' && !['vendedor', 'ajustes'].includes(r)) { r = 'vendedor'; id = undefined; if (location.hash !== '#/vendedor') history.replaceState(null, '', '#/vendedor'); }
   if (rolActual === 'inventario' && !['inventario', 'auditoria', 'ajustes'].includes(r)) { r = 'inventario'; id = undefined; if (location.hash !== '#/inventario') history.replaceState(null, '', '#/inventario'); }
-  const activa = rolActual === 'inventario' ? r : { cuentas: 'mas', ajustes: 'mas', inventario: 'mas', auditoria: 'mas', prestamo: 'cartera', prestamos: 'cartera', editar: 'nuevo', 'nueva-consignacion': 'nuevo' }[r] ?? r;
+  const activa = ['inventario', 'vendedor'].includes(rolActual) ? r : { cuentas: 'mas', ajustes: 'mas', inventario: 'mas', auditoria: 'mas', prestamo: 'cartera', prestamos: 'cartera', editar: 'nuevo', 'nueva-consignacion': 'nuevo' }[r] ?? r;
   qa('#nav a').forEach(a => a.classList.toggle('on', a.dataset.r === (activa || '')));
   (rutas[r] || inicio)(id ? decodeURIComponent(id) : undefined);
 }
@@ -120,6 +126,7 @@ function inicio() {
     ${(() => { const pv = S.listar('productos').length ? INV.porVencer(infoInventario(), diasAlerta()) : []; if (!pv.length) return '';
       const enCons = pv.filter(x => x.donde === 'consignacion').length;
       return `<button class="aviso-venc" id="avisoVenc">${icon('alerta')}<span><b>${pv.length} lote(s) de mercancía vencen en los próximos ${diasAlerta()} días</b>${enCons ? `<br>${enCons} están en consignación: conviene recogerlos o liquidarlos.` : ''}</span><span class="btn sm">Ver</span></button>`; })()}
+    ${avisoReportesInicio()}
     ${alertas.length ? `<h2>Necesitan tu atención</h2><div class="lista">${alertas.map(filaPrestamo).join('')}</div>` : ''}
     <h2>Próximos cobros</h2>
     ${proximos.length ? `<div class="lista">${proximos.map(({ p, e }) => { const d = diaMes(e.proxima.fecha); return `<a class="fila" href="#/prestamo/${p.id}"><div class="fecha-chip"><b>${d.dia}</b><span>${d.mes}</span></div>
@@ -173,6 +180,7 @@ function detalle(id) {
         <div class="chips-fila">${chipScore(sc)} ${pg || !cons || p.conPagare ? chipPagare(pg) : ''}</div></div></div>
       <div class="debe"><div><div class="muted" id="debeLbl">Debe hoy</div><div class="grande monto" id="debeVal"></div><div id="chipEst" style="margin-top:6px"></div></div><div id="anilloDet"></div></div>
     </section>
+    ${cons ? bloqueReportes(p, {}) : ''}
     <div class="atajos">
       ${cons ? `<button class="atajo pri" id="bVenta"><span class="ic">${icon('dinero')}</span>Registrar venta</button><button class="atajo" id="bDev"><span class="ic t-durazno">${icon('atras')}</span>Devolución</button>`
         : `<button class="atajo pri" id="bAbono"><span class="ic">${icon('dinero')}</span>Registrar abono</button><button class="atajo" id="bPagare"><span class="ic t-menta">${icon('editar')}</span>Pagaré</button>`}
@@ -252,6 +260,14 @@ function detalle(id) {
   q('#bAbono')?.addEventListener('click', () => dialogoAbono(p));
   q('#bVenta')?.addEventListener('click', () => dialogoMovimiento(p, 'pago'));
   q('#bDev')?.addEventListener('click', () => dialogoMovimiento(p, 'devolucion'));
+  qa('[data-conf]').forEach(b => (b.onclick = () => {
+    const r = S.obtener('reportes', b.dataset.conf); if (!r) return;
+    dialogoMovimiento(p, r.tipo === 'devolucion' ? 'devolucion' : 'pago', { detalle: r.detalle, valor: r.valor, fecha: r.fecha, nota: r.nota ? 'Reporte del vendedor: ' + r.nota : 'Reportado por el vendedor' }, {
+      titulo: r.tipo === 'devolucion' ? 'Confirmar devolución reportada' : 'Confirmar venta reportada',
+      alGuardar: g => S.guardar('reportes', { ...S.obtener('reportes', r.id), estado: 'confirmado', abonoId: g.id, revisadoEn: new Date().toISOString() }),
+    });
+  }));
+  qa('[data-rech]').forEach(b => (b.onclick = () => rechazarReporte(b.dataset.rech, pintar)));
   q('#bPagare')?.addEventListener('click', () => abrirPagare(p));
   q('#bPdf').onclick = () => modal(`<h2>¿Qué documento quieres?</h2><div class="opciones">
       <button class="opcion" data-t="estado"><span class="ic t-cielo">${icon('lista')}</span><span><b>Estado de cuenta</b><small>Saldo, mora, pagos realizados y lo que falta.</small></span></button>
@@ -432,11 +448,11 @@ function mas() {
 // ---------- AJUSTES ----------
 function vistaAjustesInventario() {
   const sc = S.syncCfg();
-  $app.innerHTML = `<div class="cabecera"><div><h1>Ajustes</h1><p>Conectado para hacer el inventario.</p></div></div>
+  $app.innerHTML = `<div class="cabecera"><div><h1>Ajustes</h1><p>${S.rol() === 'vendedor' ? 'Conectado como vendedor.' : 'Conectado para hacer el inventario.'}</p></div></div>
     <section class="seccion-aj"><div class="t"><span class="avatar" style="background:var(--menta);color:var(--menta-t)">${icon('nube')}</span><b>Sincronización</b></div>
-      <p>Conectado como <b>${esc(sc.session?.email || '')}</b>${sc.nombre ? ` (${esc(sc.nombre)})` : ''}, con acceso solo al <b>inventario y la auditoría</b>. ${esc(S.syncEstado.msg)}</p>
+      <p>Conectado como <b>${esc(sc.session?.email || '')}</b>${sc.nombre ? ` (${esc(sc.nombre)})` : ''}, con acceso solo a ${S.rol() === 'vendedor' ? '<b>tu mercancía en consignación</b>' : 'el <b>inventario y la auditoría</b>'}. ${esc(S.syncEstado.msg)}</p>
       <div class="acciones"><button class="btn pri" id="syncYa">${icon('nube')}Sincronizar ahora</button><button class="btn dan" id="descInv">Terminar y borrar datos de este dispositivo</button></div>
-      <p class="hint">Antes de terminar, pulsa "Sincronizar ahora" para que todo lo que registraste llegue a la administradora.</p></section>`;
+      <p class="hint">Antes de terminar, pulsa "Sincronizar ahora" para que todo lo que registraste llegue a la administradora.</p>${S.rol() === 'vendedor' ? '<p class="hint">Tus reportes se envían solos cuando hay internet. Si no ves algo que te entregaron, pulsa "Sincronizar ahora".</p>' : ''}</section>`;
   q('#syncYa').onclick = ev => conBoton(ev.currentTarget, async () => { await S.sincronizar(); toast('Sincronizado'); pintar(); });
   q('#descInv').onclick = async () => {
     if (!await confirmar('Se sincronizará por última vez y luego se borrarán los datos de este dispositivo.', 'Terminar')) return;
@@ -447,7 +463,7 @@ function vistaAjustesInventario() {
 }
 
 function vistaAjustes() {
-  if (S.rol() === 'inventario') return vistaAjustesInventario();
+  if (['inventario', 'vendedor'].includes(S.rol())) return vistaAjustesInventario();
   const a = aj(), sc = S.syncCfg(), u = usuraVigente(), tabla = tablaUsura(), ag = estadoLocal();
   const sec = (ic, tono, tit, cont, id = '') => `<section class="seccion-aj" ${id ? `id="${id}"` : ''}><div class="t"><span class="avatar" style="background:var(--${tono});color:var(--${tono}-t, var(--lav-osc))">${icon(ic)}</span><b>${tit}</b></div>${cont}</section>`;
   $app.innerHTML = `<a class="volver" href="#/mas">${icon('atras')}Más</a><div class="cabecera"><div><h1>Ajustes</h1><p>Tus datos, quién presta, tasa máxima, correo, recordatorios y respaldos.</p></div></div>
@@ -495,7 +511,7 @@ function vistaAjustes() {
   ${S.rol() === 'admin' ? sec('personas', 'lav-cl', 'Usuarios y dispositivos', '<div id="usuariosCont"></div>', 'usuarios') : ''}
   ${sec('respaldo', 'mant', 'Copia de seguridad', `<p class="muted">Descarga una copia de tus datos de vez en cuando. Al importar, se combinan con los actuales; no se borra nada.</p>
     <div class="acciones"><button class="btn" id="exp">${icon('respaldo')}Descargar copia</button><label class="btn" style="margin:0">Importar copia<input type="file" id="imp" accept=".json,application/json" hidden></label></div>`)}
-  <p class="muted" style="text-align:center">Versión 2.3. En este dispositivo: ${S.listar('prestamos').length} operaciones y ${S.listar('abonos').length} movimientos.</p>`;
+  <p class="muted" style="text-align:center">Versión 2.4. En este dispositivo: ${S.listar('prestamos').length} operaciones y ${S.listar('abonos').length} movimientos.</p>`;
 
   if (location.hash.includes('#recordatorios')) setTimeout(() => q('#recordatorios')?.scrollIntoView(), 50);
   // Los ajustes se guardan solos al cambiar cada campo (y también con el botón).

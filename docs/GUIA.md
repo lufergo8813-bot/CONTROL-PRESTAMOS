@@ -105,6 +105,7 @@ La primera persona creada en Supabase es la **administradora**. Solo ella ve a t
 | Administradora | Todo, y además dar y quitar accesos y desconectar dispositivos |
 | Socia | Ve y registra todo (préstamos, consignaciones, inventario), pero no administra usuarios |
 | Inventario | Solo ve el inventario y la auditoría; puede crear productos, lotes y conteos. No ve préstamos ni datos de personas |
+| Vendedor | Solo ve la mercancía que tiene en consignación (sin su costo ni sus notas), lo que debe, su puntaje y sus movimientos. Reporta ventas y devoluciones, que usted confirma |
 
 1. Si ya había ejecutado `schema.sql` antes de la versión 2.3, ejecútelo **otra vez** completo (SQL Editor → pegar → Run). No borra datos.
 2. Conecte primero su propio dispositivo (Ajustes → Sincronización).
@@ -112,6 +113,13 @@ La primera persona creada en Supabase es la **administradora**. Solo ella ve a t
 4. Entregue a esa persona: el enlace de la app, la Project URL, la clave pública, su correo y su contraseña (el botón **Copiar** los arma). Ella los pone en Ajustes → Sincronización.
 5. Para terminar el acceso: **Quitar acceso**. Esa persona deja de ver datos de inmediato y sus dispositivos se desconectan. En su dispositivo, la persona de inventario puede usar **Terminar y borrar datos de este dispositivo**.
 6. **Desconectar** cierra un dispositivo concreto (por ejemplo, uno perdido) sin quitarle el acceso a la persona.
+
+### Vendedores (versión 2.4)
+1. El vendedor debe estar registrado en **Personas** (es la persona a quien le entrega la consignación).
+2. Cree su usuario en Supabase (Add user, Auto Confirm) y en la app → **Dar acceso** → rol **Vendedor** → elija la persona.
+3. El vendedor entra con sus datos y ve **Mi mercancía**. Cuando vende, toca **Reportar venta**; cuando devuelve, **Reportar devolución**.
+4. Usted ve los reportes en **Inicio** y en la consignación. **Confirmar** abre el registro de la venta ya lleno (puede corregir el valor y elegir la cuenta). **No aceptar** pide un motivo que el vendedor verá.
+5. Mientras un reporte esté por confirmar, no baja la deuda ni la mora.
 
 ## Paso 8. Carga masiva y auditoría del inventario
 

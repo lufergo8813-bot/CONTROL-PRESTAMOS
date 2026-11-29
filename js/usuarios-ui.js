@@ -7,7 +7,9 @@ export const ROLES = {
   admin: { label: 'Administradora', desc: 'Todo, incluidos usuarios y dispositivos.' },
   socio: { label: 'Socia / socio', desc: 'Todos los datos del negocio, sin administrar usuarios.' },
   inventario: { label: 'Inventario', desc: 'Solo el inventario y la auditoría. No ve préstamos, personas ni montos.' },
+  vendedor: { label: 'Vendedor', desc: 'Solo la mercancía que tiene en consignación (sin tu costo). Reporta ventas y devoluciones que tú confirmas.' },
 };
+const nombrePersona = id => S.obtener('personas', id)?.nombre || 'persona no encontrada';
 
 export function dispositivo(ua = '') {
   const so = /iPad/.test(ua) ? 'iPad' : /iPhone/.test(ua) ? 'iPhone' : /Android/.test(ua) ? 'Android' : /Macintosh|Mac OS X/.test(ua) ? 'Mac' : /Windows/.test(ua) ? 'Windows' : /Linux/.test(ua) ? 'Linux' : 'Dispositivo';
@@ -34,8 +36,8 @@ export async function seccionUsuarios(cont, repintar) {
   cont.innerHTML = `
     <h3 style="margin:8px 0 6px">Personas con acceso</h3>
     <div class="lista" style="box-shadow:none;padding:0">${usuarios.map(u => `<div class="fila">${avatar(u.nombre || u.email)}
-      <div class="cuerpo"><div class="t1">${esc(u.nombre || u.email)}</div><div class="t2">${esc(u.email)} · <span class="chip ${u.rol === 'admin' ? 't-lav' : u.rol === 'socio' ? 'done' : 't-durazno'}">${ROLES[u.rol]?.label || u.rol}</span>${u.activo ? '' : ' <span class="chip bad">Sin acceso</span>'}<br>Último ingreso: ${hace(u.ultimo_ingreso)}</div></div>
-      ${u.rol === 'admin' ? '' : u.activo ? `<button class="btn sm dan" data-quitar="${u.user_id}" data-nombre="${esc(u.nombre || u.email)}">Quitar acceso</button>` : `<button class="btn sm" data-reactivar="${esc(u.email)}" data-rol="${u.rol}" data-nombre="${esc(u.nombre || '')}">Dar acceso de nuevo</button>`}</div>`).join('')}</div>
+      <div class="cuerpo"><div class="t1">${esc(u.nombre || u.email)}</div><div class="t2">${esc(u.email)} · <span class="chip ${u.rol === 'admin' ? 't-lav' : u.rol === 'socio' ? 'done' : 't-durazno'}">${ROLES[u.rol]?.label || u.rol}</span>${u.rol === 'vendedor' && u.persona_id ? ' · ' + esc(nombrePersona(u.persona_id)) : ''}${u.activo ? '' : ' <span class="chip bad">Sin acceso</span>'}<br>Último ingreso: ${hace(u.ultimo_ingreso)}</div></div>
+      ${u.rol === 'admin' ? '' : u.activo ? `<button class="btn sm dan" data-quitar="${u.user_id}" data-nombre="${esc(u.nombre || u.email)}">Quitar acceso</button>` : `<button class="btn sm" data-reactivar="${esc(u.email)}" data-rol="${u.rol}" data-persona="${esc(u.persona_id || '')}" data-nombre="${esc(u.nombre || '')}">Dar acceso de nuevo</button>`}</div>`).join('')}</div>
     <div class="acciones"><button class="btn sm pri" id="darAcceso">${icon('mas')}Dar acceso a una persona</button></div>
     <h3 style="margin:18px 0 6px">Dispositivos conectados (${sesiones.length})</h3>
     ${sesiones.length ? `<div class="lista" style="box-shadow:none;padding:0">${sesiones.map(s => `<div class="fila"><div class="avatar" style="background:var(--cielo);color:var(--cielo-t)">${icon('nube')}</div>
@@ -46,7 +48,7 @@ export async function seccionUsuarios(cont, repintar) {
     <div class="acciones"><button class="btn sm ghost" id="recargarUs">Actualizar lista</button></div>`;
   q('#recargarUs', cont).onclick = () => seccionUsuarios(cont, repintar);
   q('#darAcceso', cont).onclick = () => dialogoDarAcceso({}, () => seccionUsuarios(cont, repintar));
-  qa('[data-reactivar]', cont).forEach(b => (b.onclick = () => dialogoDarAcceso({ email: b.dataset.reactivar, rol: b.dataset.rol, nombre: b.dataset.nombre }, () => seccionUsuarios(cont, repintar))));
+  qa('[data-reactivar]', cont).forEach(b => (b.onclick = () => dialogoDarAcceso({ email: b.dataset.reactivar, rol: b.dataset.rol, nombre: b.dataset.nombre, persona: b.dataset.persona }, () => seccionUsuarios(cont, repintar))));
   qa('[data-quitar]', cont).forEach(b => (b.onclick = async () => {
     if (!await confirmar(`${b.dataset.nombre} dejará de ver tus datos de inmediato y se cerrarán todos sus dispositivos. Podrás darle acceso de nuevo cuando quieras.`, 'Quitar acceso')) return;
     try { await S.rpc('quitar_acceso', { p_user: b.dataset.quitar }); toast('Acceso quitado'); } catch (e) { toast(e.message, true); }
@@ -67,22 +69,30 @@ function dialogoDarAcceso(pre, despues) {
       <label for="daMail">Correo de la persona</label><input id="daMail" type="email" required value="${esc(pre.email || '')}">
       <label for="daNom">Nombre</label><input id="daNom" value="${esc(pre.nombre || '')}" placeholder="Ej.: Pedro (inventario)">
       <label>¿Qué puede hacer?</label>
-      <div class="opciones">${['socio', 'inventario'].map(r => `<label class="opcion"><input type="radio" name="rol" value="${r}" ${(pre.rol || 'inventario') === r ? 'checked' : ''}><span><b>${ROLES[r].label}</b><small>${ROLES[r].desc}</small></span></label>`).join('')}</div>
+      <div class="opciones">${['socio', 'inventario', 'vendedor'].map(r => `<label class="opcion"><input type="radio" name="rol" value="${r}" ${(pre.rol || 'inventario') === r ? 'checked' : ''}><span><b>${ROLES[r].label}</b><small>${ROLES[r].desc}</small></span></label>`).join('')}</div>
+      <div id="daPersCont" hidden><label for="daPers">¿Qué persona registrada es este vendedor?</label>
+        <select id="daPers"><option value="">Elige la persona…</option>${S.listar('personas').sort((a, b) => a.nombre.localeCompare(b.nombre)).map(x => `<option value="${x.id}" ${x.id === pre.persona ? 'selected' : ''}>${esc(x.nombre)}</option>`).join('')}</select>
+        <p class="hint">Verá solo las consignaciones entregadas a esa persona. Si no está, créala primero en Personas.</p></div>
       <div class="acciones"><button class="btn pri" id="daOk">${icon('check')}Dar acceso</button><button type="button" class="btn ghost" data-cerrar>Cancelar</button></div></form>`, (box, cerrar) => {
+    const verPers = () => { q('#daPersCont', box).hidden = q('[name=rol]:checked', box).value !== 'vendedor'; };
+    q('#fda', box).addEventListener('change', verPers); verPers();
     q('#fda', box).onsubmit = ev => {
       ev.preventDefault();
       const email = q('#daMail', box).value.trim(), nombre = q('#daNom', box).value.trim(), rol = q('[name=rol]:checked', box).value;
+      const pers = rol === 'vendedor' ? q('#daPers', box).value : null;
       if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) return toast('Escribe un correo válido', true);
+      if (rol === 'vendedor' && !pers) return toast('Elige qué persona es este vendedor', true);
       conBoton(q('#daOk', box), async () => {
-        await S.rpc('dar_acceso', { p_email: email, p_rol: rol, p_nombre: nombre });
+        if (pers) await S.sincronizar(); // que la persona ya esté en la nube
+        await S.rpc('dar_acceso', { p_email: email, p_rol: rol, p_nombre: nombre, p_persona: pers });
         cerrar();
-        modal(`<h2>Acceso concedido</h2><p>Comparte con ${esc(nombre || email)} estos datos para que conecte su app en <b>Ajustes → Sincronizar</b>:</p>
+        modal(`<h2>Acceso concedido</h2><p>Comparte con ${esc(nombre || email)} estos datos para que conecte su app en <b>Ajustes → Sincronización</b>:</p>
           <div class="linea-res"><span>Dirección de la app</span><span>${esc(new URL('.', location.href).href)}</span></div>
           <div class="linea-res"><span>Dirección del proyecto</span><span>${esc(c.url)}</span></div>
           <div class="linea-res"><span>Clave pública</span><span style="word-break:break-all">${esc(c.key)}</span></div>
           <div class="linea-res"><span>Su correo</span><span>${esc(email)}</span></div>
           <div class="linea-res"><span>Su contraseña</span><span>la que creaste en Supabase</span></div>
-          <p class="hint">${rol === 'inventario' ? 'Solo verá el inventario y la auditoría.' : 'Verá todos los datos del negocio.'} Cuando termine, quítale el acceso desde aquí.</p>
+          <p class="hint">${rol === 'inventario' ? 'Solo verá el inventario y la auditoría.' : rol === 'vendedor' ? 'Solo verá la mercancía que le entregues en consignación.' : 'Verá todos los datos del negocio.'} Cuando termine, quítale el acceso desde aquí.</p>
           <div class="acciones"><button class="btn" id="copiar">Copiar datos</button><button class="btn pri" data-cerrar>Listo</button></div>`, bx => {
           q('#copiar', bx).onclick = () => navigator.clipboard?.writeText(`App: ${new URL('.', location.href).href}\nDirección del proyecto: ${c.url}\nClave pública: ${c.key}\nCorreo: ${email}\nContraseña: (te la envío aparte)`).then(() => toast('Copiado'), () => toast('No se pudo copiar', true));
         });

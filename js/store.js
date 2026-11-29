@@ -4,7 +4,7 @@ import * as Fotos from './fotos.js';
 
 const KEY = 'prestamos_db_v1';
 const CFG_KEY = 'prestamos_sync_v1'; // credenciales de sync: SOLO en este dispositivo, nunca se sincronizan
-export const COLECCIONES = ['personas', 'cuentas', 'prestamos', 'abonos', 'envios', 'ajustes', 'prestamistas', 'pagares', 'productos', 'auditorias'];
+export const COLECCIONES = ['personas', 'cuentas', 'prestamos', 'abonos', 'envios', 'ajustes', 'prestamistas', 'pagares', 'productos', 'auditorias', 'reportes', 'vista_vendedor'];
 
 const vacio = () => Object.fromEntries(COLECCIONES.map(c => [c, {}]));
 let db = cargar();
@@ -52,7 +52,10 @@ export const AJUSTES_DEF = {
   recordatoriosActivos: true, diasRecordatorio: 3, diasAlertaVencimiento: 30, mensajeRecordatorio: '', usura: {}, usuraLeida: '',
   piePdf: 'Documento informativo generado por el sistema de control de préstamos. Verifique los valores antes de realizar pagos.',
 };
-export const ajustes = () => ({ ...AJUSTES_DEF, ...(obtener('ajustes', AJ_ID) || {}) });
+export const ajustes = () => {
+  if (rol() === 'vendedor') { const v = listar('vista_vendedor').find(x => x.tipo === 'ajustes') || {}; const { tipo, id, ...resto } = v; return { ...AJUSTES_DEF, ...resto }; }
+  return { ...AJUSTES_DEF, ...(obtener('ajustes', AJ_ID) || {}) };
+};
 export const guardarAjustes = a => guardar('ajustes', { ...a, id: AJ_ID });
 
 // ---------- Respaldo ----------
@@ -89,22 +92,30 @@ async function auth(url, key, grant, body) {
   return { access_token: j.access_token, refresh_token: j.refresh_token, expira: Date.now() + (j.expires_in || 3600) * 1000, email: j.user?.email };
 }
 
+/** Acepta la dirección del proyecto aunque venga con /rest/v1, /auth/v1 o copiada del panel de Supabase. */
+export function normalizarUrl(url) {
+  const t = String(url || '').trim();
+  const panel = t.match(/supabase\.com\/dashboard\/project\/([a-z0-9]+)/i);
+  if (panel) return `https://${panel[1].toLowerCase()}.supabase.co`;
+  try { const u = new URL(/^https?:\/\//i.test(t) ? t : 'https://' + t); return u.origin; } catch { return t.replace(/\/+$/, ''); }
+}
+
 /** Inicia sesión y activa la sincronización en este dispositivo. */
 export async function conectar(url, key, email, password) {
-  url = url.trim().replace(/\/+$/, '');
+  url = normalizarUrl(url);
   const session = await auth(url, key.trim(), 'password', { email: email.trim(), password });
   setSyncCfg({ url, key: key.trim(), session, activa: true, cursor: null, ultima: null });
   let acceso;
   try { acceso = await rpc('mi_acceso'); }
   catch (e) { setSyncCfg({}); throw new Error('La base de datos no está actualizada: ejecute de nuevo supabase/schema.sql en Supabase. (' + e.message + ')'); }
   if (!acceso || acceso.rol === 'sin_acceso') { setSyncCfg({}); throw new Error('Tu usuario todavía no tiene acceso. Pide a la administradora que te lo dé en Ajustes > Usuarios y dispositivos.'); }
-  setSyncCfg({ ...syncCfg(), rol: acceso.rol, nombre: acceso.nombre || '', espacio: acceso.espacio });
+  setSyncCfg({ ...syncCfg(), rol: acceso.rol, nombre: acceso.nombre || '', espacio: acceso.espacio, persona: acceso.persona || null });
   // Marcar lo local como pendiente para subirlo la primera vez (solo lo que su rol puede escribir)
   for (const col of COLECCIONES) if (puedeEscribir(col)) for (const r of Object.values(db[col])) r._dirty = true;
   persistir();
   return sincronizar();
 }
-/** Rol en la sincronización: 'admin' (o sin sincronizar), 'socio', 'inventario'. */
+/** Rol en la sincronización: 'admin' (o sin sincronizar), 'socio', 'inventario', 'vendedor'. */
 export const rol = () => { const c = syncCfg(); if (c.rol === 'sin_acceso') return 'sin_acceso'; return syncActiva() ? c.rol || 'admin' : 'admin'; };
 /** Borra todos los datos guardados en este dispositivo (se usa al quitar o cerrar el acceso de un colaborador). */
 export async function borrarDatosLocales() {
@@ -112,8 +123,9 @@ export async function borrarDatosLocales() {
   await new Promise(ok => { const r = indexedDB.deleteDatabase('prestamos_fotos'); r.onsuccess = r.onerror = r.onblocked = () => ok(); });
   persistir();
 }
-const ESCRITURA_INVENTARIO = ['productos', 'auditorias'];
-export const puedeEscribir = col => rol() !== 'inventario' || ESCRITURA_INVENTARIO.includes(col);
+const ESCRITURA = { inventario: ['productos', 'auditorias'], vendedor: ['reportes'] };
+/** Qué colecciones sube este dispositivo según su rol (la base de datos lo vuelve a verificar). */
+export const puedeEscribir = col => col !== 'vista_vendedor' && (!ESCRITURA[rol()] || ESCRITURA[rol()].includes(col));
 /** Llama una función de la base de datos (solo con sincronización activa). */
 export async function rpc(fn, args = {}) {
   return rest(`rpc/${fn}`, { method: 'POST', body: JSON.stringify(args) });
@@ -161,7 +173,7 @@ export function sincronizar() {
         setEstado('La administradora quitó el acceso de este usuario. La sincronización se detuvo.', false);
         return false;
       }
-      if (acc && acc.rol !== syncCfg().rol) { const c1 = syncCfg(); c1.rol = acc.rol; c1.nombre = acc.nombre || ''; setSyncCfg(c1); }
+      if (acc && (acc.rol !== syncCfg().rol || (acc.persona || null) !== (syncCfg().persona || null))) { const c1 = syncCfg(); c1.rol = acc.rol; c1.nombre = acc.nombre || ''; c1.persona = acc.persona || null; setSyncCfg(c1); }
       const c = syncCfg();
       // 1) Descargar cambios remotos desde el último cursor (synced_at lo pone el servidor)
       let cursor = c.cursor, pagina;

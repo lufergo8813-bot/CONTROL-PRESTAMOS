@@ -26,6 +26,13 @@
 - Las imágenes pegadas en Excel se leen tanto flotantes como "colocadas en la celda" (Excel 365). Google Sheets no exporta imágenes: allí usar el nombre del archivo.
 - Auditoría: AQL elegido en cada auditoría, ISO 2859-1 nivel general II, muestreo simple normal; la unidad de muestreo es el lote con unidades en bodega; un ítem es defectuoso si físico ≠ sistema. Las diferencias se comparan contra el sistema al momento de terminar el conteo. Ajustar es opcional y queda registrado (antes/después).
 
+## Vendedores (versión 2.4)
+- Confirmado: la venta reportada queda **por confirmar** hasta que la administradora o la socia reciben el dinero; las devoluciones también se reportan y se confirman al recibir los productos. El vendedor ve lo que debe, la fecha límite, su puntaje y sus movimientos.
+- El vendedor no lee las consignaciones originales: el servidor le prepara una copia (`vista_vendedor`) **sin costo, notas internas, recordatorios ni datos de la persona**. Tampoco lee Personas, préstamos ni ajustes (solo la tasa de usura y el formato de moneda).
+- Sí recibe los movimientos (abonos) de sus consignaciones; la app no le muestra la nota interna de cada movimiento, pero el dato viaja a su dispositivo. Evite escribir en esas notas algo que el vendedor no deba saber.
+- Su puntaje se calcula solo con sus consignaciones; el que usted ve también incluye préstamos, si los tiene.
+- El vendedor solo puede crear reportes en estado "pendiente" y sobre sus propias consignaciones (lo verifica la base de datos); no puede confirmarlos ni modificarlos después de revisados.
+
 ## Decisiones técnicas
 | Tema | Decisión | Alternativa |
 |---|---|---|

@@ -159,11 +159,11 @@ export function tablaInventario(p, movs) {
 }
 
 /** Registrar venta (pago de lo vendido) o devolución de mercancía. */
-export function dialogoMovimiento(p, tipo = 'pago', mov = null) {
+export function dialogoMovimiento(p, tipo = 'pago', mov = null, { titulo = '', alGuardar = null } = {}) {
   const inv = inventario(p, abonosDe(p.id).filter(m => m.id !== mov?.id));
   const det = Object.fromEntries((mov?.detalle || []).map(d => [d.i, d.cantidad]));
   const esDev = tipo === 'devolucion';
-  modal(`<h2>${esDev ? 'Registrar devolución' : 'Registrar venta y pago'}</h2><p class="muted" style="margin-top:-6px">${esc(persona(p.personaId).nombre)}. ${esDev ? 'Indica qué productos te devolvió.' : 'Indica qué productos vendió; el valor se calcula solo y puedes ajustarlo.'}</p>
+  modal(`<h2>${titulo || (esDev ? 'Registrar devolución' : 'Registrar venta y pago')}</h2><p class="muted" style="margin-top:-6px">${esc(persona(p.personaId).nombre)}. ${esDev ? 'Indica qué productos te devolvió.' : 'Indica qué productos vendió; el valor se calcula solo y puedes ajustarlo.'}</p>
     <form id="fmv"><div class="tabla"><table><thead><tr><th>Producto</th><th class="num">En su poder</th><th class="num">${esDev ? 'Devuelve' : 'Vendió'}</th></tr></thead><tbody>
       ${inv.map((x, i) => `<tr><td>${esc(x.descripcion)}<div class="muted">${money(x.valorUnitario)} c/u</div></td><td class="num">${x.enPoder}</td><td class="num"><input class="mini" type="number" min="0" max="${x.enPoder}" step="any" data-i="${i}" value="${det[i] || ''}" aria-label="Cantidad ${esc(x.descripcion)}"></td></tr>`).join('')}</tbody></table></div>
     <div class="f2"><div><label for="mvValor">${esDev ? 'Valor devuelto' : 'Valor recibido'}</label><input id="mvValor" name="valor" type="number" inputmode="decimal" min="0" step="any" value="${mov?.valor || ''}" ${esDev ? 'readonly' : ''}></div>
@@ -184,7 +184,8 @@ export function dialogoMovimiento(p, tipo = 'pago', mov = null) {
       if (detalle.some(d => d.cantidad > inv[d.i].enPoder)) return toast('Hay cantidades mayores a las que tiene en su poder', true);
       const valor = esDev ? calcular() : num(f.valor.value);
       if (!(valor > 0)) return toast(esDev ? 'Indica las cantidades devueltas' : 'Escribe el valor recibido', true);
-      S.guardar('abonos', { ...(mov || {}), prestamoId: p.id, tipo, fecha: f.fecha.value, valor, detalle, cuentaId: f.cuentaId?.value || '', nota: f.nota.value.trim() });
+      const g = S.guardar('abonos', { ...(mov || {}), prestamoId: p.id, tipo, fecha: f.fecha.value, valor, detalle, cuentaId: f.cuentaId?.value || '', nota: f.nota.value.trim() });
+      alGuardar?.(g);
       cerrar(); toast(esDev ? 'Devolución registrada' : 'Venta registrada'); render();
     };
   });
