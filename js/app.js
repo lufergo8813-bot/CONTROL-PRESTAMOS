@@ -5,7 +5,7 @@ import { cuerpoCorreo, enviarCorreo, probarServicio, servicio } from './email.js
 import { icon, ilus, avatar, anillo } from './ui.js';
 import {
   $app, esc, q, qa, aj, dec, money, F, Fc, num, diaMes, mesTexto, toast, modal, cerrarModal, confirmar, conBoton, chip, vacio, setRender,
-  persona, cuenta, abonosDe, estadoDe, pctRecuperado, esCons, acreedorDe, prestamistas, scoreDe, chipScore, aplicarUsura, usuraVigente, tablaUsura, actualizarUsura,
+  persona, cuenta, abonosDe, estadoDe, etiquetaCuenta, pctRecuperado, esCons, acreedorDe, prestamistas, scoreDe, chipScore, aplicarUsura, usuraVigente, tablaUsura, actualizarUsura,
 } from './comun.js';
 import { formPrestamo } from './form-prestamo.js';
 import { formConsignacion, tablaInventario, dialogoMovimiento } from './consignacion.js';
@@ -16,6 +16,7 @@ import { vistaInventario, verPorVencer, diasAlerta } from './inventario-ui.js';
 import { seccionUsuarios, ROLES } from './usuarios-ui.js';
 import { vistaAuditoria } from './auditoria.js';
 import { dialogoCarga } from './plantilla-ui.js';
+import { formVenta, esVenta, tablaVenta, gananciaVenta } from './venta.js';
 import { vistaVendedor, bloqueReportes, rechazarReporte, avisoReportesInicio } from './vendedor.js';
 import { infoInventario } from './excel.js';
 import * as INV from './inventario.js';
@@ -52,11 +53,12 @@ construirNav();
 function elegirNuevo() {
   modal(`<h2>¿Qué quieres registrar?</h2><div class="opciones">
     <a class="opcion" href="#/nuevo"><span class="ic t-lav">${icon('dinero')}</span><span><b>Préstamo de dinero</b><small>Con interés, cuotas, mora y pagaré.</small></span></a>
-    <a class="opcion" href="#/nueva-consignacion"><span class="ic t-durazno">${icon('lista')}</span><span><b>Mercancía en consignación</b><small>Paga lo que vende y devuelve lo que no.</small></span></a></div>
+    <a class="opcion" href="#/nueva-consignacion"><span class="ic t-durazno">${icon('lista')}</span><span><b>Mercancía en consignación</b><small>Paga lo que vende y devuelve lo que no.</small></span></a>
+    <a class="opcion" href="#/nueva-venta"><span class="ic t-menta">${icon('caja')}</span><span><b>Venta directa</b><small>Del inventario, de contado o a cuotas.</small></span></a></div>
     <div class="acciones"><button class="btn ghost" data-cerrar>Cancelar</button></div>`);
 }
 
-const rutas = { '': inicio, cartera, prestamos: cartera, nuevo: () => formPrestamo(), 'nueva-consignacion': () => formConsignacion(), editar: id => (esCons(S.obtener('prestamos', id) || {}) ? formConsignacion(id) : formPrestamo(id)),
+const rutas = { '': inicio, cartera, prestamos: cartera, nuevo: () => formPrestamo(), 'nueva-consignacion': () => formConsignacion(), 'nueva-venta': () => formVenta(), editar: id => { const x = S.obtener('prestamos', id) || {}; return esCons(x) ? formConsignacion(id) : esVenta(x) ? formVenta(id) : formPrestamo(id); },
   prestamo: detalle, personas, cuentas, ajustes: vistaAjustes, mas, informes: vistaInformes, inventario: vistaInventario, auditoria: vistaAuditoria, vendedor: () => vistaVendedor() };
 function pintar() {
   let [r, id] = location.hash.replace(/^#\/?/, '').split('#')[0].split('/');
@@ -66,7 +68,7 @@ function pintar() {
   if (rolActual === 'sin_acceso') return vistaSinAcceso();
   if (rolActual === 'vendedor' && !['vendedor', 'ajustes'].includes(r)) { r = 'vendedor'; id = undefined; if (location.hash !== '#/vendedor') history.replaceState(null, '', '#/vendedor'); }
   if (rolActual === 'inventario' && !['inventario', 'auditoria', 'ajustes'].includes(r)) { r = 'inventario'; id = undefined; if (location.hash !== '#/inventario') history.replaceState(null, '', '#/inventario'); }
-  const activa = ['inventario', 'vendedor'].includes(rolActual) ? r : { cuentas: 'mas', ajustes: 'mas', inventario: 'mas', auditoria: 'mas', prestamo: 'cartera', prestamos: 'cartera', editar: 'nuevo', 'nueva-consignacion': 'nuevo' }[r] ?? r;
+  const activa = ['inventario', 'vendedor'].includes(rolActual) ? r : { cuentas: 'mas', ajustes: 'mas', inventario: 'mas', auditoria: 'mas', prestamo: 'cartera', prestamos: 'cartera', editar: 'nuevo', 'nueva-consignacion': 'nuevo', 'nueva-venta': 'nuevo' }[r] ?? r;
   qa('#nav a').forEach(a => a.classList.toggle('on', a.dataset.r === (activa || '')));
   (rutas[r] || inicio)(id ? decodeURIComponent(id) : undefined);
 }
@@ -91,7 +93,7 @@ function vistaSinAcceso() {
 function filaPrestamo({ p, e }) {
   const per = persona(p.personaId);
   return `<a class="fila" href="#/prestamo/${p.id}">${avatar(per.nombre)}
-    <div class="cuerpo"><div class="t1">${esc(per.nombre)}</div><div class="t2">${chip(e.estado)}${esCons(p) ? ' <span class="chip t-durazno">Consignación</span>' : ''}</div></div>
+    <div class="cuerpo"><div class="t1">${esc(per.nombre)}</div><div class="t2">${chip(e.estado)}${esCons(p) ? ' <span class="chip t-durazno">Consignación</span>' : esVenta(p) ? ' <span class="chip t-menta">Venta</span>' : ''}</div></div>
     <div class="lado">${money(e.totalParaSaldar)}<small>${e.estado === 'pagado' ? 'Saldado' : e.moraPendiente ? 'Mora ' + money(e.moraPendiente) : e.atraso ? 'Atraso ' + money(e.atraso) : e.proxima ? 'Próx. ' + Fc(e.proxima.fecha) : p.fechaLimite ? 'Hasta ' + Fc(p.fechaLimite) : 'Por cobrar'}</small></div>
     ${anillo(pctRecuperado(p, e), 44, { grosor: 5 })}</a>`;
 }
@@ -140,8 +142,8 @@ function inicio() {
 let filtro = { texto: '', estado: 'activos', clase: 'todas' };
 function cartera() {
   const FILTROS = { activos: 'Activos', en_mora: 'En mora', vencido: 'Vencidos', pagado: 'Pagados', todos: 'Todos' };
-  const CLASES = { todas: 'Todo', prestamo: 'Préstamos', consignacion: 'Consignaciones' };
-  $app.innerHTML = `<div class="cabecera"><div><h1>Cartera</h1><p>Préstamos y consignaciones, activos e historial.</p></div></div>
+  const CLASES = { todas: 'Todo', prestamo: 'Préstamos', consignacion: 'Consignaciones', venta: 'Ventas' };
+  $app.innerHTML = `<div class="cabecera"><div><h1>Cartera</h1><p>Préstamos, consignaciones y ventas: activos e historial.</p></div></div>
     <div class="tabs" style="margin-top:0">${Object.entries(CLASES).map(([k, v]) => `<button data-c="${k}" class="${filtro.clase === k ? 'on' : ''}">${v}</button>`).join('')}</div>
     <div class="buscar">${icon('buscar')}<input id="buscar" type="search" placeholder="Buscar por nombre, referencia o nota" value="${esc(filtro.texto)}"></div>
     <div class="filtros">${Object.entries(FILTROS).map(([k, v]) => `<button data-f="${k}" class="${filtro.estado === k ? 'on' : ''}">${v}</button>`).join('')}</div>
@@ -168,7 +170,7 @@ let tabDetalle = 'resumen';
 function detalle(id) {
   const p = S.obtener('prestamos', id);
   if (!p || p.deleted) { $app.innerHTML = `<div class="panel">${vacio('billetera', 'No encontramos este registro.', '<a class="btn" href="#/cartera">Ver cartera</a>')}</div>`; return; }
-  const per = persona(p.personaId), co = cuenta(p.cuentaId), cons = esCons(p);
+  const per = persona(p.personaId), co = cuenta(p.cuentaId), cons = esCons(p), vta = esVenta(p);
   let corte = C.hoyISO();
   const e0 = estadoDe(p), pg = pagareDe(p), sc = scoreDe(p.personaId);
   if (!['resumen', 'plan', 'abonos', 'mas'].includes(tabDetalle)) tabDetalle = 'resumen';
@@ -176,13 +178,14 @@ function detalle(id) {
   $app.innerHTML = `<a class="volver" href="#/cartera">${icon('atras')}Cartera</a>
     <section class="ficha">
       <div class="ficha-top">${avatar(per.nombre, 'xl')}<div style="flex:1;min-width:0"><h1>${esc(per.nombre)}</h1>
-        <div class="muted">${esc(p.codigo || '')}. ${cons ? `Le entregaste mercancía por ${money(p.monto)} el ${F(p.fecha)}, con plazo hasta el ${F(p.fechaLimite)}.` : `Le prestaste ${money(p.monto)} el ${F(p.fecha)}${co ? ', desde ' + esc(co.nombre) : ''}${p.prestadoPor ? '. Presta: ' + esc(p.prestadoPor) : ''}.`}</div>
-        <div class="chips-fila">${chipScore(sc)} ${pg || !cons || p.conPagare ? chipPagare(pg) : ''}</div></div></div>
+        <div class="muted">${esc(p.codigo || '')}. ${vta ? `Le vendiste productos por ${money(p.total)} el ${F(p.fecha)}${p.plan?.tipo === 'pago_unico' ? ', de contado.' : `${p.cuotaInicial ? `, con cuota inicial de ${money(p.cuotaInicial)}` : ''} y ${money(p.monto)} a ${p.plan?.numCuotas} cuota(s).`}` : cons ? `Le entregaste mercancía por ${money(p.monto)} el ${F(p.fecha)}, con plazo hasta el ${F(p.fechaLimite)}.` : `Le prestaste ${money(p.monto)} el ${F(p.fecha)}${co ? ', desde ' + esc(co.nombre) : ''}${p.prestadoPor ? '. Presta: ' + esc(p.prestadoPor) : ''}.`}</div>
+        <div class="chips-fila">${chipScore(sc)} ${vta ? '<span class="chip t-menta">Venta directa</span>' : pg || !cons || p.conPagare ? chipPagare(pg) : ''}</div></div></div>
       <div class="debe"><div><div class="muted" id="debeLbl">Debe hoy</div><div class="grande monto" id="debeVal"></div><div id="chipEst" style="margin-top:6px"></div></div><div id="anilloDet"></div></div>
     </section>
     ${cons ? bloqueReportes(p, {}) : ''}
     <div class="atajos">
       ${cons ? `<button class="atajo pri" id="bVenta"><span class="ic">${icon('dinero')}</span>Registrar venta</button><button class="atajo" id="bDev"><span class="ic t-durazno">${icon('atras')}</span>Devolución</button>`
+        : vta ? `<button class="atajo pri" id="bAbono"><span class="ic">${icon('dinero')}</span>Registrar pago</button><button class="atajo" id="bDev"><span class="ic t-durazno">${icon('atras')}</span>Devolución</button>`
         : `<button class="atajo pri" id="bAbono"><span class="ic">${icon('dinero')}</span>Registrar abono</button><button class="atajo" id="bPagare"><span class="ic t-menta">${icon('editar')}</span>Pagaré</button>`}
       <button class="atajo" id="bPdf"><span class="ic t-lav">${icon('pdf')}</span>Ver PDF</button>
       <button class="atajo" id="bMail"><span class="ic t-cielo">${icon('correo')}</span>Enviar correo</button>
@@ -204,6 +207,7 @@ function detalle(id) {
           <div class="${e.moraPendiente ? 'rojo' : ''}">Mora pendiente<b>${money(e.moraPendiente)}</b></div><div>Total pagado<b>${money(e.pagado)}</b></div>${cons ? `<div>Mercancía devuelta<b>${money(e.devuelto)}</b></div>` : ''}<div>Ganancia cobrada<b>${money(e.interesPagado + e.adminPagado + e.moraPagada)}</b></div>
           ${e.cronograma.filas.length ? `<div>Atraso según plan<b style="color:${e.atraso ? 'var(--rosa-t)' : 'inherit'}">${money(e.atraso)}</b></div>` : ''}</div>
         ${cons ? (() => { const g = INV.gananciaConsignacion(p, abonosDe(p.id)); return g.conCosto ? `<div class="desglose" style="margin-top:8px"><div>Ganancia ya realizada<b>${money(g.realizada)}</b></div><div>Ganancia pendiente (si vende lo que tiene)<b>${money(g.esperada - g.realizada)}</b></div></div>` : ''; })() : ''}
+        ${vta ? (() => { const g = gananciaVenta(p, abonosDe(p.id)); return `<div class="desglose" style="margin-top:8px">${p.cuotaInicial ? `<div>${p.plan?.tipo === 'pago_unico' ? 'Pagado de contado' : 'Cuota inicial'}<b>${money(p.cuotaInicial)}</b></div>` : ''}${g.conCosto ? `<div>Costo de lo vendido<b>${money(g.costo)}</b></div><div>Ganancia en productos<b>${money(g.ganancia)}</b></div>` : ''}</div><h3 style="margin:14px 0 6px">Productos</h3>${tablaVenta(p, abonosDe(p.id))}`; })() : ''}
         ${e.capitalVencido ? `<div class="alerta">Hay ${money(e.capitalVencido)} de capital en mora. Causa interés a la tasa máxima legal (${u.ea ? u.ea.toLocaleString('es-CO') + '% E.A. este mes' : 'sin tasa registrada'}).</div>` : ''}
         ${e.proxima ? `<div class="fila" style="margin-top:12px;background:var(--mant);border-radius:16px">${(() => { const d = diaMes(e.proxima.fecha); return `<div class="fecha-chip" style="background:#fff"><b>${d.dia}</b><span>${d.mes}</span></div>`; })()}<div class="cuerpo"><div class="t1">Próxima cuota</div><div class="t2">Cuota ${e.proxima.n} del plan</div></div><div class="lado">${money(e.proxima.pendiente)}</div></div>` : ''}
         <label for="corte">¿Cuánto debería en otra fecha?</label><input type="date" id="corte" value="${corte}" style="max-width:240px">
@@ -228,8 +232,8 @@ function detalle(id) {
     }
     if (tabDetalle === 'abonos') {
       cont.innerHTML = e.movimientos.length ? `<div class="lista">${[...e.movimientos].reverse().map(m => `<div class="fila"><div class="avatar" style="background:${m.tipo === 'devolucion' ? 'var(--durazno)' : 'var(--menta)'};color:${m.tipo === 'devolucion' ? 'var(--durazno-t)' : 'var(--menta-t)'}">${icon(m.tipo === 'devolucion' ? 'atras' : 'dinero')}</div>
-          <div class="cuerpo"><div class="t1">${money(m.valor)} ${m.tipo === 'devolucion' ? '<span class="chip t-durazno">Devolución</span>' : ''}${S.obtener('abonos', m.id)?.extra ? `<span class="chip t-lav">Extra · ${S.obtener('abonos', m.id).efecto === 'plazo' ? 'reduce plazo' : 'reduce cuota'}</span>` : ''}</div><div class="t2">${F(m.fecha)}${cuenta(m.cuenta) ? ', en ' + esc(cuenta(m.cuenta).nombre) : ''}. ${m.tipo === 'devolucion' ? 'Reduce la deuda.' : `Capital ${money(m.aCapital)}, interés ${money(m.aInteres)}${m.aAdmin ? ', admón. ' + money(m.aAdmin) : ''}${m.aMora ? ', mora ' + money(m.aMora) : ''}.`}${m.nota ? ' ' + esc(m.nota) : ''}</div></div>
-          <button class="btn sm ghost" data-edab="${m.id}" aria-label="Editar">${icon('editar')}</button><button class="btn sm ghost" data-delab="${m.id}" aria-label="Eliminar">${icon('borrar')}</button></div>`).join('')}</div>`
+          <div class="cuerpo"><div class="t1">${money(m.valor)} ${m.tipo === 'devolucion' ? '<span class="chip t-durazno">Devolución</span>' : m.tipo === 'inicial' ? `<span class="chip t-menta">${p.plan?.tipo === 'pago_unico' ? 'Pago de contado' : 'Cuota inicial'}</span>` : ''}${S.obtener('abonos', m.id)?.extra ? `<span class="chip t-lav">Extra · ${S.obtener('abonos', m.id).efecto === 'plazo' ? 'reduce plazo' : 'reduce cuota'}</span>` : ''}</div><div class="t2">${F(m.fecha)}${cuenta(m.cuenta) ? ', en ' + esc(cuenta(m.cuenta).nombre) : ''}. ${m.tipo === 'inicial' ? 'Pagado el día de la venta.' : m.tipo === 'devolucion' ? 'Reduce la deuda.' : `Capital ${money(m.aCapital)}, interés ${money(m.aInteres)}${m.aAdmin ? ', admón. ' + money(m.aAdmin) : ''}${m.aMora ? ', mora ' + money(m.aMora) : ''}.`}${m.nota ? ' ' + esc(m.nota) : ''}</div></div>
+          ${m.tipo === 'inicial' ? `<a class="btn sm ghost" href="#/editar/${p.id}" aria-label="Editar en la venta">${icon('editar')}</a>` : `<button class="btn sm ghost" data-edab="${m.id}" aria-label="Editar">${icon('editar')}</button><button class="btn sm ghost" data-delab="${m.id}" aria-label="Eliminar">${icon('borrar')}</button>`}</div>`).join('')}</div>`
         : `<div class="panel">${vacio('frasco', cons ? 'Aún no hay ventas ni devoluciones registradas.' : 'Todavía no hay abonos. Cuando te paguen, regístralo aquí con la fecha real del pago.')}</div>`;
     }
     if (tabDetalle === 'mas') {
@@ -254,7 +258,7 @@ function detalle(id) {
   qa('.tabs button').forEach(b => (b.onclick = () => { tabDetalle = b.dataset.tab; qa('.tabs button').forEach(x => x.classList.toggle('on', x === b)); pintarDet(); }));
   q('#tabCont').addEventListener('click', async ev => {
     const b = ev.target.closest('button'); if (!b) return;
-    if (b.dataset.edab) { const m = S.obtener('abonos', b.dataset.edab); cons && m.detalle ? dialogoMovimiento(p, m.tipo || 'pago', m) : dialogoAbono(p, m); }
+    if (b.dataset.edab) { const m = S.obtener('abonos', b.dataset.edab); (cons || (vta && m.tipo === 'devolucion')) && m.detalle ? dialogoMovimiento(p, m.tipo || 'pago', m) : dialogoAbono(p, m); }
     if (b.dataset.delab && await confirmar('Se eliminará este movimiento y los saldos se recalcularán.')) { S.borrar('abonos', b.dataset.delab); toast('Eliminado'); }
   });
   q('#bAbono')?.addEventListener('click', () => dialogoAbono(p));
@@ -297,7 +301,7 @@ function dialogoAbono(p, abono = null) {
     <label for="abValor">¿Cuánto te pagó?</label><input id="abValor" class="monto-grande" type="number" inputmode="decimal" step="any" min="0" name="valor" required value="${esc(sugerido)}">
     <div class="chips-sel" style="margin-top:8px">${e0.proxima ? '<button type="button" class="btn sm" data-v="cuota">Valor de la cuota</button>' : ''}<button type="button" class="btn sm" id="total">Pagó todo (saldar)</button></div>
     <div class="f2"><div><label for="abFecha">Fecha en que te pagó</label><input id="abFecha" type="date" name="fecha" required value="${esc(abono?.fecha || C.hoyISO())}"><div class="hint">Pon la fecha real del pago: la mora se calcula hasta ese día.</div></div>
-    <div><label for="abCuenta">¿Dónde lo recibiste?</label><select id="abCuenta" name="cuentaId"><option value="">Sin especificar</option>${S.listar('cuentas').map(c => `<option value="${c.id}" ${c.id === (abono?.cuentaId || p.cuentaId) ? 'selected' : ''}>${esc(c.nombre)}</option>`).join('')}</select></div></div>
+    <div><label for="abCuenta">¿Dónde lo recibiste?</label><select id="abCuenta" name="cuentaId"><option value="">Sin especificar</option>${S.listar('cuentas').map(c => `<option value="${c.id}" ${c.id === (abono?.cuentaId || p.cuentaId) ? 'selected' : ''}>${esc(etiquetaCuenta(c))}</option>`).join('')}</select></div></div>
     ${C.PLANES_CON_EXTRA.includes(p.plan?.tipo) && !esCons(p) ? `<div class="extra-caja">
       <label class="check"><input type="checkbox" name="extra" ${abono?.extra ? 'checked' : ''}> Es un <b>pago extraordinario</b>: abono adicional a capital</label>
       <div id="extraOps" ${abono?.extra ? '' : 'hidden'}>${p.plan.tipo === 'cuotas_iguales' ? `<div class="opciones" style="grid-template-columns:1fr 1fr">
@@ -473,7 +477,9 @@ function vistaAjustes() {
       <div class="f3"><div><label for="aDoc">Documento</label><input id="aDoc" name="prestamistaDoc" value="${esc(a.prestamistaDoc)}"></div><div><label for="aTel">Teléfono</label><input id="aTel" name="prestamistaTel" value="${esc(a.prestamistaTel)}"></div><div><label for="aCiu">Ciudad</label><input id="aCiu" name="ciudad" value="${esc(a.ciudad)}" placeholder="Para el pagaré"></div></div>
       <label for="aMail">Correo de contacto en el PDF <span class="muted">(opcional)</span></label><input id="aMail" name="prestamistaEmail" type="email" value="${esc(a.prestamistaEmail)}">
       <div class="f3"><div><label for="aMon">Moneda</label><input id="aMon" name="moneda" value="${esc(a.moneda)}" maxlength="3"></div><div><label for="aLoc">Formato</label><input id="aLoc" name="locale" value="${esc(a.locale)}"></div><div><label for="aDec">Decimales</label><input id="aDec" name="decimales" type="number" min="0" max="2" value="${esc(a.decimales)}"></div></div>
-      <label for="aPie">Texto al pie del PDF</label><textarea id="aPie" name="piePdf">${esc(a.piePdf)}</textarea>`)}
+      <label for="aPie">Texto al pie del PDF</label><textarea id="aPie" name="piePdf">${esc(a.piePdf)}</textarea>
+      <div class="acciones" style="align-items:center"><button type="button" class="btn pri" id="guardarDatos">${icon('check')}Guardar mis datos</button><span class="muted guardado-ind">Se guardan solos al salir de cada campo.</span></div>
+      <p class="hint">Estos datos son los de tu negocio (encabezado de PDF y correos). Se sincronizan con tus otros dispositivos y con tu socia, que también puede editarlos. Los vendedores y la persona de inventario no los ven. Si un préstamo tiene otro acreedor elegido en "Quién presta", el pagaré usa los datos de ese acreedor.</p>`)}
     ${(() => { const inf = Object.values(infoInventario()); const und = inf.reduce((t, x) => t + x.disponible, 0), cons = inf.reduce((t, x) => t + x.enConsignacion, 0);
       return sec('lista', 'durazno', 'Inventario de mercancía', `<p class="muted">Productos con foto, referencia, código de barras, costo, precio y lotes con vencimiento. Al registrar una consignación eliges los productos de aquí.</p>
       <div class="linea-res"><span>Productos</span><span>${inf.length}</span></div><div class="linea-res"><span>Unidades en bodega</span><span>${und}</span></div><div class="linea-res"><span>Unidades en consignación</span><span>${cons}</span></div>
@@ -511,7 +517,7 @@ function vistaAjustes() {
   ${S.rol() === 'admin' ? sec('personas', 'lav-cl', 'Usuarios y dispositivos', '<div id="usuariosCont"></div>', 'usuarios') : ''}
   ${sec('respaldo', 'mant', 'Copia de seguridad', `<p class="muted">Descarga una copia de tus datos de vez en cuando. Al importar, se combinan con los actuales; no se borra nada.</p>
     <div class="acciones"><button class="btn" id="exp">${icon('respaldo')}Descargar copia</button><label class="btn" style="margin:0">Importar copia<input type="file" id="imp" accept=".json,application/json" hidden></label></div>`)}
-  <p class="muted" style="text-align:center">Versión 2.4. En este dispositivo: ${S.listar('prestamos').length} operaciones y ${S.listar('abonos').length} movimientos.</p>`;
+  <p class="muted" style="text-align:center">Versión 2.5. En este dispositivo: ${S.listar('prestamos').length} operaciones y ${S.listar('abonos').length} movimientos.</p>`;
 
   if (location.hash.includes('#recordatorios')) setTimeout(() => q('#recordatorios')?.scrollIntoView(), 50);
   // Los ajustes se guardan solos al cambiar cada campo (y también con el botón).
@@ -530,13 +536,15 @@ function vistaAjustes() {
     if (malos.length) { toast('Revisa el correo escrito en: ' + malos.map(k => ({ prestamistaEmail: 'correo de contacto', correoInformes: 'correo para informes', replyTo: 'responder a', copiaOculta: 'copia oculta' })[k]).join(', '), true); return false; }
     if (d.mailerUrl && !/^https:\/\/script\.google\.com\/macros\/s\/[\w-]+\/exec$/.test(d.mailerUrl)) { toast('La dirección del servicio debe empezar con https://script.google.com/macros/s/ y terminar en /exec', true); return false; }
     S.guardarAjustes({ ...aj(), ...d });
-    const ind = q('#guardadoInd'); if (ind) { ind.textContent = '✓ Guardado ' + new Date().toLocaleTimeString(aj().locale, { hour: '2-digit', minute: '2-digit' }); }
+    const hora = '✓ Guardado ' + new Date().toLocaleTimeString(aj().locale, { hour: '2-digit', minute: '2-digit' });
+    [q('#guardadoInd'), ...qa('.guardado-ind')].forEach(ind => ind && (ind.textContent = hora));
     if (avisar) toast('Ajustes guardados');
     return true;
   };
   q('#fa').setAttribute('novalidate', '');
   q('#fa').addEventListener('change', () => guardarForm(false));
   q('#fa').onsubmit = e => { e.preventDefault(); guardarForm(true); };
+  q('#guardarDatos')?.addEventListener('click', e => { e.preventDefault(); guardarForm(true); });
   q('#probarMail').onclick = ev => conBoton(ev.currentTarget, async () => {
     if (!guardarForm(false)) return;
     const url = aj().mailerUrl; if (!url) throw new Error('Escribe primero la dirección del servicio');

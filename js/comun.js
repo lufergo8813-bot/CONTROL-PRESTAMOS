@@ -60,8 +60,11 @@ export const persona = id => S.obtener('personas', id) || { nombre: S.rol() === 
 export const cuenta = id => S.obtener('cuentas', id);
 export const abonosDe = id => S.listar('abonos').filter(a => a.prestamoId === id);
 export const estadoDe = (p, corte) => C.estadoCuenta(p, abonosDe(p.id), corte || C.hoyISO(), dec());
-export const pctRecuperado = (p, e) => (p.monto ? (e.capitalPagado + e.devuelto) / p.monto : 0);
+export const pctRecuperado = (p, e) => (p.monto ? (e.capitalPagado + e.devuelto) / p.monto : e.estado === 'pagado' ? 1 : 0);
 export const esCons = p => p.clase === 'consignacion';
+export const esVenta = p => p?.clase === 'venta';
+/** Nombre de la cuenta con su entidad y número, para las listas desplegables. */
+export const etiquetaCuenta = c => [c.nombre, c.banco && c.banco !== c.nombre ? c.banco : '', c.numero ? (String(c.numero).length > 4 ? 'N.º ' + c.numero : 'termina en ' + c.numero) : ''].filter(Boolean).join(' · ');
 export function siguienteCodigo(pref = 'PR') {
   const y = new Date().getFullYear();
   const max = S.listar('prestamos', { incluirBorrados: true }).map(p => (p.codigo || '').match(new RegExp(`^${pref}-${y}-(\\d+)$`))).filter(Boolean).reduce((m, r) => Math.max(m, +r[1]), 0);

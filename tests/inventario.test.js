@@ -87,4 +87,17 @@ t('calificar auditoría', () => {
   assert.equal(r.defectuosos, 1); assert.equal(r.aprobado, false); assert.equal(r.exactitudItems, 66.7);
   assert.equal(r.exactitudUnidades, 94.4); assert.equal(r.valorDiferencia, -2000);
 });
+
+t('venta directa descuenta inventario y la devolución lo regresa', () => {
+  const productos = [{ id: 'p', nombre: 'X', lotes: [{ id: 'l1', cantidad: 10 }] }];
+  const docs = [
+    { id: 'v1', clase: 'venta', productos: [{ productoId: 'p', loteId: 'l1', cantidad: 4 }] },
+    { id: 'c1', clase: 'consignacion', productos: [{ productoId: 'p', loteId: 'l1', cantidad: 3 }] },
+  ];
+  const movs = { v1: [{ tipo: 'devolucion', detalle: [{ i: 0, cantidad: 1 }] }, { tipo: 'pago', valor: 5 }, { tipo: 'inicial', valor: 2 }], c1: [{ tipo: 'pago', detalle: [{ i: 0, cantidad: 1 }] }] };
+  const r = I.existencias(productos, docs, id => movs[id])['p'];
+  assert.equal(r.vendidoDirecto, 3); assert.equal(r.enConsignacion, 2); assert.equal(r.vendido, 1); assert.equal(r.disponible, 10 - 3 - 3);
+  const r2 = I.existencias(productos, docs, id => movs[id], { excluirConsignacion: 'v1' })['p'];
+  assert.equal(r2.disponible, 7);
+});
 console.log(`\n${ok} pruebas superadas`);

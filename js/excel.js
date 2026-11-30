@@ -14,7 +14,7 @@ export function cargar() {
 
 export function infoInventario() {
   const productos = S.listar('productos');
-  const cons = S.listar('prestamos').filter(p => p.clase === 'consignacion');
+  const cons = S.listar('prestamos').filter(I.mueveInventario);
   return I.existencias(productos, cons, abonosDe);
 }
 
@@ -60,7 +60,7 @@ export async function excelInventario({ conFotos = false, diasAlerta = 30 } = {}
       const dias = I.diasPara(l.vence, hoy);
       const r = ws.getRow(fila);
       r.values = { nombre: p.nombre, ref: p.referencia || '', barras: p.codigoBarras || '', cat: p.categoria || '', lote: l.lote || '', vence: l.vence ? new Date(l.vence + 'T00:00:00') : '', dias: dias ?? '',
-        ing: l.ingresado, disp: l.disponible, cons: l.enConsignacion, ven: l.vendido, costo: Number(p.costo || 0), precio: Number(p.precio || 0),
+        ing: l.ingresado, disp: l.disponible, cons: l.enConsignacion, ven: l.vendido + (l.vendidoDirecto || 0), costo: Number(p.costo || 0), precio: Number(p.precio || 0),
         vb: { formula: `${col(ws, 'disp')}${fila}*${col(ws, 'costo')}${fila}` }, vc: { formula: `${col(ws, 'cons')}${fila}*${col(ws, 'precio')}${fila}` } };
       ['costo', 'precio', 'vb', 'vc'].forEach(k => (r.getCell(k).numFmt = fmtMoneda));
       r.getCell('vence').numFmt = 'dd/mm/yyyy';

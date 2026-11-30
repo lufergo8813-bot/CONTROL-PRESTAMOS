@@ -2,6 +2,10 @@
 
 App personal para llevar el control de préstamos a terceros. Se instala en el **celular y el computador** (PWA), funciona **sin internet**, sincroniza entre dispositivos (opcional) y genera **PDF profesionales** que se envían por correo **desde una cuenta dedicada**, no desde el correo personal.
 
+## Funciones (versión 2.5): ventas directas
+- Venta de productos del inventario o nuevos (entrada y salida automática), descuento por ítem o general, de contado o a cuotas con cuota inicial e interés opcional, mora, recordatorios, puntaje y devoluciones.
+- Cuentas con entidad y número en las listas; botón para guardar tus datos; volver a generar o reemplazar el pagaré.
+
 ## Funciones (versión 2.4): vendedores
 - Rol Vendedor: ve solo su mercancía en consignación (sin costos), lo que debe, su puntaje y movimientos; reporta ventas y devoluciones que la administradora confirma o no acepta.
 

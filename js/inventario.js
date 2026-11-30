@@ -5,6 +5,7 @@
 // Consignación (registro de 'prestamos' con clase 'consignacion'):
 //   productos: [{ productoId, loteId, descripcion, cantidad, valorUnitario, costo, vence }]
 // Movimientos de la consignación (abonos): { tipo: 'pago'|'devolucion', detalle: [{ i, cantidad }] }
+// Venta directa (clase 'venta'): las unidades salen al vender; solo las devoluciones las regresan.
 
 const hoy = () => { const n = new Date(); return new Date(Date.UTC(n.getFullYear(), n.getMonth(), n.getDate())).toISOString().slice(0, 10); };
 export const diasPara = (iso, desde = hoy()) => (iso ? Math.round((Date.parse(iso) - Date.parse(desde)) / 86400000) : null);
@@ -12,11 +13,12 @@ export const uidLote = () => 'L' + Date.now().toString(36) + Math.random().toStr
 
 /**
  * Calcula, para cada lote: ingresado, entregado en consignación, devuelto, vendido, en consignación y disponible.
- * consignaciones: registros con clase 'consignacion'; movimientosDe(id) devuelve sus abonos.
+ * documentos: registros con clase 'consignacion' o 'venta'; movimientosDe(id) devuelve sus abonos.
+ * excluirConsignacion: id de un documento que se está editando (no se cuenta).
  */
 export function existencias(productos, consignaciones, movimientosDe, { excluirConsignacion = null } = {}) {
   const porLote = {};
-  for (const pr of productos) for (const l of pr.lotes || []) porLote[l.id] = { entregado: 0, devuelto: 0, vendido: 0, personas: [] };
+  for (const pr of productos) for (const l of pr.lotes || []) porLote[l.id] = { entregado: 0, devuelto: 0, vendido: 0, ventaDirecta: 0, devVenta: 0, personas: [] };
   for (const c of consignaciones) {
     if (c.deleted || c.id === excluirConsignacion) continue;
     const items = c.productos || [];
@@ -27,6 +29,10 @@ export function existencias(productos, consignaciones, movimientosDe, { excluirC
         const k = m.tipo === 'devolucion' ? 'dev' : 'ven';
         mov[k][d.i] = (mov[k][d.i] || 0) + Number(d.cantidad || 0);
       }
+    }
+    if (c.clase === 'venta') {
+      items.forEach((it, i) => { const x = porLote[it.loteId]; if (!x) return; x.ventaDirecta += Number(it.cantidad || 0); x.devVenta += mov.dev[i] || 0; });
+      continue;
     }
     items.forEach((it, i) => {
       const x = porLote[it.loteId]; if (!x) return;
@@ -41,12 +47,13 @@ export function existencias(productos, consignaciones, movimientosDe, { excluirC
     const lotes = (pr.lotes || []).map(l => {
       const x = porLote[l.id];
       const ingresado = Number(l.cantidad || 0);
-      return { ...l, ingresado, entregado: x.entregado, devuelto: x.devuelto, vendido: x.vendido,
-        enConsignacion: x.entregado - x.devuelto - x.vendido, disponible: ingresado - x.entregado + x.devuelto, personas: x.personas };
+      const vendidoDirecto = x.ventaDirecta - x.devVenta;
+      return { ...l, ingresado, entregado: x.entregado, devuelto: x.devuelto, vendido: x.vendido, vendidoDirecto,
+        enConsignacion: x.entregado - x.devuelto - x.vendido, disponible: ingresado - x.entregado + x.devuelto - vendidoDirecto, personas: x.personas };
     }).sort((a, b) => (a.vence || '9999').localeCompare(b.vence || '9999'));
     const sum = k => lotes.reduce((s, l) => s + l[k], 0);
     const conStock = lotes.filter(l => l.disponible > 0 || l.enConsignacion > 0);
-    resultado[pr.id] = { producto: pr, lotes, ingresado: sum('ingresado'), disponible: sum('disponible'), enConsignacion: sum('enConsignacion'), vendido: sum('vendido'),
+    resultado[pr.id] = { producto: pr, lotes, ingresado: sum('ingresado'), disponible: sum('disponible'), enConsignacion: sum('enConsignacion'), vendido: sum('vendido'), vendidoDirecto: sum('vendidoDirecto'),
       proximoVence: conStock.map(l => l.vence).filter(Boolean).sort()[0] || null };
   }
   return resultado;
@@ -157,3 +164,6 @@ export function calificarAuditoria(items, plan) {
   const nota = exItems >= 98 ? 'Excelente' : exItems >= 95 ? 'Buena' : exItems >= 90 ? 'Regular' : 'Deficiente';
   return { contados: contados.length, defectuosos: d, aprobado, exactitudItems: Math.round(exItems * 10) / 10, exactitudUnidades: Math.round(exUnid * 10) / 10, valorDiferencia: valor, nota };
 }
+
+/** Documentos que mueven inventario (consignaciones y ventas directas). */
+export const mueveInventario = p => p && (p.clase === 'consignacion' || p.clase === 'venta');

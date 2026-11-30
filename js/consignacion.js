@@ -3,7 +3,7 @@ import * as C from './calc.js';
 import * as S from './store.js';
 import { icon } from './ui.js';
 import { inventario } from './pdf.js';
-import { $app, esc, q, qa, aj, dec, money, F, num, toast, modal, opciones, abonosDe, siguienteCodigo, prestamistas, render, avisoUsuraHTML, enlazarUsura, persona } from './comun.js';
+import { $app, esc, q, qa, aj, dec, money, F, num, toast, modal, opciones, abonosDe, siguienteCodigo, prestamistas, render, avisoUsuraHTML, enlazarUsura, persona, etiquetaCuenta } from './comun.js';
 import { editarPersona, editarPrestamista } from './editores.js';
 import { crearPagare, abrirPagare, pagareDe } from './pagare-ui.js';
 import { fechasConsignacion } from './recordatorios.js';
@@ -133,7 +133,7 @@ export function formConsignacion(id) {
     p.productos = p.productos.map(x => ({ ...x, descripcion: String(x.descripcion).trim(), cantidad: num(x.cantidad), valorUnitario: num(x.valorUnitario) })).filter(x => x.descripcion && x.cantidad > 0);
     if (!p.productos.length) { pintarProds(); return toast('Agrega al menos un producto con cantidad', true); }
     if (!tieneMov) {
-      const info = I.existencias(S.listar('productos'), S.listar('prestamos').filter(x => x.clase === 'consignacion'), abonosDe, { excluirConsignacion: existente?.id || null });
+      const info = I.existencias(S.listar('productos'), S.listar('prestamos').filter(I.mueveInventario), abonosDe, { excluirConsignacion: existente?.id || null });
       const errores = I.validarEntrega(p.productos, info);
       if (errores.length) return toast('No hay suficiente inventario. ' + errores.join(' '), true);
     }
@@ -164,16 +164,17 @@ export function dialogoMovimiento(p, tipo = 'pago', mov = null, { titulo = '', a
   const det = Object.fromEntries((mov?.detalle || []).map(d => [d.i, d.cantidad]));
   const esDev = tipo === 'devolucion';
   modal(`<h2>${titulo || (esDev ? 'Registrar devolución' : 'Registrar venta y pago')}</h2><p class="muted" style="margin-top:-6px">${esc(persona(p.personaId).nombre)}. ${esDev ? 'Indica qué productos te devolvió.' : 'Indica qué productos vendió; el valor se calcula solo y puedes ajustarlo.'}</p>
-    <form id="fmv"><div class="tabla"><table><thead><tr><th>Producto</th><th class="num">En su poder</th><th class="num">${esDev ? 'Devuelve' : 'Vendió'}</th></tr></thead><tbody>
+    <form id="fmv"><div class="tabla"><table><thead><tr><th>Producto</th><th class="num">${p.clase === 'venta' ? 'Comprado' : 'En su poder'}</th><th class="num">${esDev ? 'Devuelve' : 'Vendió'}</th></tr></thead><tbody>
       ${inv.map((x, i) => `<tr><td>${esc(x.descripcion)}<div class="muted">${money(x.valorUnitario)} c/u</div></td><td class="num">${x.enPoder}</td><td class="num"><input class="mini" type="number" min="0" max="${x.enPoder}" step="any" data-i="${i}" value="${det[i] || ''}" aria-label="Cantidad ${esc(x.descripcion)}"></td></tr>`).join('')}</tbody></table></div>
     <div class="f2"><div><label for="mvValor">${esDev ? 'Valor devuelto' : 'Valor recibido'}</label><input id="mvValor" name="valor" type="number" inputmode="decimal" min="0" step="any" value="${mov?.valor || ''}" ${esDev ? 'readonly' : ''}></div>
       <div><label for="mvFecha">Fecha</label><input id="mvFecha" name="fecha" type="date" value="${esc(mov?.fecha || C.hoyISO())}"></div></div>
-    ${esDev ? '' : `<label for="mvCta">¿Dónde lo recibiste?</label><select id="mvCta" name="cuentaId"><option value="">Sin especificar</option>${S.listar('cuentas').map(c => `<option value="${c.id}" ${c.id === mov?.cuentaId ? 'selected' : ''}>${esc(c.nombre)}</option>`).join('')}</select>`}
+    ${esDev ? '' : `<label for="mvCta">¿Dónde lo recibiste?</label><select id="mvCta" name="cuentaId"><option value="">Sin especificar</option>${S.listar('cuentas').map(c => `<option value="${c.id}" ${c.id === mov?.cuentaId ? 'selected' : ''}>${esc(etiquetaCuenta(c))}</option>`).join('')}</select>`}
     <label for="mvNota">Nota</label><input id="mvNota" name="nota" value="${esc(mov?.nota || '')}">
     <div class="acciones"><button class="btn pri">${icon('check')}Guardar</button><button type="button" class="btn ghost" data-cerrar>Cancelar</button></div></form>`, (box, cerrar) => {
     const f = q('#fmv', box);
     let manual = !!mov && !esDev;
-    const calcular = () => inv.reduce((s, x, i) => s + num(q(`[data-i="${i}"]`, box).value) * x.valorUnitario, 0);
+    const fac = p.clase === 'venta' && Number(p.subtotal) > 0 ? Number(p.total) / Number(p.subtotal) : 1;
+    const calcular = () => Math.round(inv.reduce((s, x, i) => s + num(q(`[data-i="${i}"]`, box).value) * x.valorUnitario * fac, 0) * 100) / 100;
     f.addEventListener('input', e => {
       if (e.target.name === 'valor') manual = true;
       if (e.target.dataset.i !== undefined && (!manual || esDev)) f.valor.value = calcular() || '';

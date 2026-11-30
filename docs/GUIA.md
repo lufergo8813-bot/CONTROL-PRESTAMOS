@@ -121,6 +121,13 @@ La primera persona creada en Supabase es la **administradora**. Solo ella ve a t
 4. Usted ve los reportes en **Inicio** y en la consignación. **Confirmar** abre el registro de la venta ya lleno (puede corregir el valor y elegir la cuenta). **No aceptar** pide un motivo que el vendedor verá.
 5. Mientras un reporte esté por confirmar, no baja la deuda ni la mora.
 
+## Ventas directas (versión 2.5)
+- **Registrar → Venta directa.** Elige el cliente, agrega productos del inventario (se descuentan primero los lotes que vencen antes) o un **producto que no está en el inventario** (la app registra su entrada y su salida al mismo tiempo).
+- Puedes bajar el precio de cada producto o poner un **descuento general** en pesos o porcentaje.
+- **De contado**: queda pagada y registrada en la cuenta que elijas. **A cuotas**: cuota inicial opcional, número de cuotas, cada cuánto, primera fecha e interés opcional. La mora y los recordatorios funcionan igual que en los préstamos y los pagos cuentan para el puntaje.
+- En la venta: **Registrar pago** para las cuotas y **Devolución** para productos devueltos (vuelven al inventario y bajan la deuda, con el descuento aplicado proporcionalmente).
+- En **Cartera** hay un filtro **Ventas**.
+
 ## Paso 8. Carga masiva y auditoría del inventario
 
 - **Inventario → Cargar en bloque (plantilla)** → *Descargar plantilla*. Una fila por producto y lote. La foto se puede pegar sobre la celda de la columna Foto, o escribir el nombre del archivo y luego tocar **Elegir fotos**.

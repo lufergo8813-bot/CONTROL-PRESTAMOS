@@ -1,5 +1,5 @@
 -- =====================================================================
--- Control de Préstamos: base de datos de sincronización (versión 4: usuarios, permisos y vendedores)
+-- Control de Préstamos: base de datos de sincronización (versión 5: usuarios, permisos, vendedores y ventas directas)
 -- Ejecutar en Supabase: SQL Editor > New query > pegar TODO > Run.
 -- Se puede ejecutar varias veces: no borra datos.
 -- La administradora es el PRIMER usuario creado en Authentication > Users.
@@ -99,11 +99,11 @@ begin
   if r = 'inventario' then
     if p_coleccion in ('productos', 'fotos', 'auditorias') then return true; end if;
     if p_escribir then return false; end if;
-    -- solo lectura de las consignaciones y sus movimientos (para calcular existencias)
-    if p_coleccion = 'prestamos' and p_data->>'clase' = 'consignacion' then return true; end if;
+    -- solo lectura de consignaciones y ventas directas con sus movimientos (para calcular existencias)
+    if p_coleccion = 'prestamos' and p_data->>'clase' in ('consignacion', 'venta') then return true; end if;
     if p_coleccion = 'abonos' and exists (
       select 1 from public.registros r2
-      where r2.id = p_data->>'prestamoId' and r2.user_id = p_owner and r2.data->>'clase' = 'consignacion') then return true; end if;
+      where r2.id = p_data->>'prestamoId' and r2.user_id = p_owner and r2.data->>'clase' in ('consignacion', 'venta')) then return true; end if;
     return false;
   end if;
   if r = 'vendedor' then

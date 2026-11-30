@@ -194,7 +194,7 @@ function editarProductoReabrir(p, despues, fotoNueva) { editarProducto(fotoNueva
  */
 export function elegirDelInventario({ excluirConsignacion = null, yaElegidos = [] } = {}, alElegir) {
   const productos = S.listar('productos');
-  const cons = S.listar('prestamos').filter(p => p.clase === 'consignacion');
+  const cons = S.listar('prestamos').filter(I.mueveInventario);
   const info = I.existencias(productos, cons, id => S.listar('abonos').filter(a => a.prestamoId === id), { excluirConsignacion });
   // descontar lo que ya está en el formulario sin guardar
   for (const it of yaElegidos) for (const x of Object.values(info)) { const l = x.lotes.find(l => l.id === it.loteId); if (l) { l.disponible -= Number(it.cantidad || 0); x.disponible -= Number(it.cantidad || 0); } }

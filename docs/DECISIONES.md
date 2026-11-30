@@ -33,6 +33,14 @@
 - Su puntaje se calcula solo con sus consignaciones; el que usted ve también incluye préstamos, si los tiene.
 - El vendedor solo puede crear reportes en estado "pendiente" y sobre sus propias consignaciones (lo verifica la base de datos); no puede confirmarlos ni modificarlos después de revisados.
 
+## Ventas directas (versión 2.5)
+- Se guardan como registros de `prestamos` con clase `venta`: reutilizan el motor de cuotas, mora, recordatorios y puntaje. `monto` es el saldo financiado (total − cuota inicial); `total`, `subtotal` y `descuentoValor` guardan la venta.
+- La cuota inicial (o el pago de contado) es un movimiento propio tipo `inicial`: aparece en los movimientos y en la cuenta, pero no afecta el plan de cuotas (ya está descontada del financiado).
+- Inventario: las unidades salen al guardar la venta; solo las devoluciones las regresan. Un producto "que no está en el inventario" crea el producto (o un lote nuevo si ya existe con el mismo nombre) con la cantidad vendida, de modo que queda la entrada y la salida.
+- El descuento general se reparte proporcionalmente para valorar devoluciones y la ganancia. Interés opcional por venta; ventas sin pagaré (no se pidió).
+- El rol Inventario también lee las ventas directas (sin datos de las personas) para calcular existencias; requiere ejecutar de nuevo `schema.sql` (versión 5).
+- Cuentas: las listas muestran nombre, entidad y número. Pagaré: se puede volver a generar con los datos actuales; si ya estaba firmado, el anterior queda "reemplazado" (no se borra) y el nuevo debe firmarse.
+
 ## Decisiones técnicas
 | Tema | Decisión | Alternativa |
 |---|---|---|

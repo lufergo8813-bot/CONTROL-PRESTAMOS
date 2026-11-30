@@ -297,6 +297,10 @@ export function estadoCuenta(prestamo, abonos = [], fechaCorte = hoyISO(), dec =
   for (const ab of lista) {
     avanzar(ab.fecha);
     const valor = Number(ab.valor || 0);
+    if (ab.tipo === 'inicial') { // cuota inicial de una venta: ya está descontada del valor financiado
+      movimientos.push({ id: ab.id, tipo: 'inicial', fecha: ab.fecha, valor, aMora: 0, aAdmin: 0, aInteres: 0, aCapital: 0, excedente: 0, saldoCapital: capital, cuenta: ab.cuentaId, nota: ab.nota || '' });
+      continue;
+    }
     if (ab.tipo === 'devolucion') {
       const aCap = Math.min(valor, capital); capital = redondear(capital - aCap, dec); devuelto += aCap;
       movimientos.push({ id: ab.id, tipo: 'devolucion', fecha: ab.fecha, valor, aMora: 0, aAdmin: 0, aInteres: 0, aCapital: aCap, excedente: valor - aCap, saldoCapital: capital, cuenta: ab.cuentaId, nota: ab.nota || '', detalle: ab.detalle });
