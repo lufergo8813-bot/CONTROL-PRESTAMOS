@@ -299,6 +299,43 @@ export async function generarInformePDF({ flujo, resumen, personas = [], ajustes
   return L.doc;
 }
 
+export async function generarInformeVentasPDF({ inf, periodo, ajustes: aj }) {
+  await cargarLibs();
+  const $ = formateador(aj), L = lienzo(aj), h = inf.hoy;
+  const mesTxt = k => new Intl.DateTimeFormat(aj.locale || 'es-CO', { month: 'long', year: 'numeric', timeZone: 'UTC' }).format(C.toDate(k + '-01'));
+  L.encabezado('INFORME DE VENTAS', [`Periodo: ${periodo}`, `Corte: ${fechaLarga(C.hoyISO(), aj)}`], [aj.prestamistaNombre || '']);
+  L.seccion('Resumen del periodo');
+  L.tabla({ body: [['Total vendido', $(inf.total.valor)], ['Unidades vendidas', String(inf.total.unidades)], ['Costo de lo vendido', $(inf.total.costo)], ['Ganancia en productos', $(inf.total.ganancia)],
+      ['Margen sobre lo vendido con costo', inf.margen == null ? 'Sin costo registrado' : `${String(inf.margen).replace('.', ',')} %`],
+      ['Ventas directas', `${$(inf.directas.valor)} (${inf.directas.documentos} venta(s))`], ['Vendido en consignación', $(inf.consignacion.valor)],
+      ['Recaudado en el periodo', `${$(h.recaudadoVentas + h.recaudadoConsig)} (directas ${$(h.recaudadoVentas)}, consignación ${$(h.recaudadoConsig)})`]],
+    theme: 'plain', styles: { fontSize: 9.5, cellPadding: 1.6 }, columnStyles: { 0: { textColor: GRIS }, 1: { halign: 'right', fontStyle: 'bold' } } });
+  if (inf.total.sinCosto) L.parrafo(`${$(inf.total.sinCosto)} corresponde a productos sin costo registrado: no se incluye en la ganancia.`, { color: GRIS });
+  L.seccion('Situación hoy');
+  L.tabla({ body: [['Por cobrar de ventas directas', $(h.porCobrarVentas)], ['Vencido en ventas directas', $(h.vencidoVentas)], ['Por cobrar de consignaciones', $(h.porCobrarConsig)], ['Vencido en consignaciones', $(h.vencidoConsig)],
+      ['Mercancía en consignación (a precio de venta)', `${$(h.consigValor)} (${h.consigUnidades} und.)`], ['Mercancía en consignación (a costo)', $(h.consigCosto)]],
+    theme: 'plain', styles: { fontSize: 9.5, cellPadding: 1.6 }, columnStyles: { 0: { textColor: GRIS }, 1: { halign: 'right', fontStyle: 'bold' } } });
+  if (inf.porMes.length) {
+    L.seccion('Ventas por mes');
+    L.tabla({ head: [['Mes', 'Directas', 'Consignación', 'Total', 'Costo', 'Ganancia']], body: inf.porMes.map(m => [mesTxt(m.mes), $(m.directas), $(m.consignacion), $(m.total), $(m.costo), $(m.ganancia)]),
+      foot: [['TOTAL', $(inf.directas.valor), $(inf.consignacion.valor), $(inf.total.valor), $(inf.total.costo), $(inf.total.ganancia)]],
+      columnStyles: { 1: { halign: 'right' }, 2: { halign: 'right' }, 3: { halign: 'right', fontStyle: 'bold' }, 4: { halign: 'right' }, 5: { halign: 'right', fontStyle: 'bold' } }, showFoot: 'lastPage' });
+  }
+  if (inf.productos.length) {
+    L.seccion('Productos vendidos');
+    L.tabla({ head: [['Producto', 'Unidades', 'Vendido', 'Ganancia']], body: inf.productos.map(x => [x.nombre, x.unidades, $(x.valor), x.sinCosto === x.valor ? 'Sin costo' : $(x.ganancia)]),
+      columnStyles: { 1: { halign: 'center' }, 2: { halign: 'right' }, 3: { halign: 'right' } } });
+  }
+  if (inf.personas.length) {
+    L.seccion('Por cliente y consignatario');
+    L.tabla({ head: [['Persona', 'Compró (directas)', 'Vendió en consignación', 'Tiene en consignación', 'Por cobrar']], body: inf.personas.map(x => [x.nombre, $(x.directas), $(x.consignacion), $(x.enConsignacion), $(x.porCobrar)]),
+      columnStyles: { 1: { halign: 'right' }, 2: { halign: 'right' }, 3: { halign: 'right' }, 4: { halign: 'right', fontStyle: 'bold' } } });
+  }
+  L.parrafo('Ventas directas: en la fecha de la venta, descontadas devoluciones y descuentos. Consignación: lo pagado como vendido por el consignatario, en la fecha del pago. Ganancia = precio menos costo del producto.', { color: GRIS });
+  L.pie(aj.piePdf);
+  return L.doc;
+}
+
 export function nombreArchivo(tipo, prestamo, persona) {
   const n = (persona?.nombre || 'deudor').normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/[^\w]+/g, '_').replace(/^_|_$/g, '');
   const pref = { condiciones: 'Condiciones', estado: 'Estado_cuenta', pagare: 'Pagare', pagare_firmado: 'Pagare_firmado' }[tipo] || tipo;

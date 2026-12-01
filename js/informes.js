@@ -1,8 +1,9 @@
-// Informe de flujo de caja esperado y personas que no están al día.
+// Informes: cartera y flujo de caja esperado, y ventas (directas y en consignación).
 import * as C from './calc.js';
 import * as S from './store.js';
 import { icon } from './ui.js';
-import { generarInformePDF, pdfBase64 } from './pdf.js';
+import { generarInformePDF, generarInformeVentasPDF, pdfBase64 } from './pdf.js';
+import { informeVentas, rangoPeriodo, PERIODOS_VENTAS } from './informe-ventas.js';
 import { enviarCorreo, plantilla } from './email.js';
 import { verPorVencer, diasAlerta } from './inventario-ui.js';
 import { infoInventario } from './excel.js';
@@ -22,12 +23,18 @@ function datosInforme(meses) {
   return { flujo, resumen, activos };
 }
 
+let pestana = 'cartera', periodoVentas = 'mes';
+const tabsInforme = () => `<div class="tabs" role="tablist">${[['cartera', 'Cartera y flujo'], ['ventas', 'Ventas']].map(([k, v]) => `<button data-tabinf="${k}" class="${pestana === k ? 'on' : ''}" role="tab">${v}</button>`).join('')}</div>`;
+const enlazarTabs = repintar => $app.querySelectorAll('[data-tabinf]').forEach(b => (b.onclick = () => { pestana = b.dataset.tabinf; repintar(); }));
+
 export function vistaInformes() {
   let meses = 6;
   const pintar = () => {
+    if (pestana === 'ventas') return vistaVentas(pintar);
     const { flujo, resumen } = datosInforme(meses);
     const max = Math.max(1, ...flujo.meses.map(m => m.valor));
     $app.innerHTML = `<div class="cabecera"><div><h1>Informes</h1><p>Flujo de caja esperado según los planes de pago, y quién no está al día.</p></div></div>
+      ${tabsInforme()}
       <div class="acciones" style="margin-top:0"><button class="btn pri" id="enviar">${icon('correo')}Enviarme por correo</button><button class="btn" id="pdf">${icon('pdf')}Descargar PDF</button>
         <select id="meses" style="width:auto">${[3, 6, 12].map(n => `<option value="${n}" ${n === meses ? 'selected' : ''}>Próximos ${n} meses</option>`).join('')}</select></div>
       <div class="mosaico">${resumen.slice(0, 4).map(([k, v], i) => `<div class="tile ${['t-lav', 't-cielo', 't-rosa', 't-menta'][i]}"><div class="et">${esc(k)}</div><div class="val">${money(v)}</div></div>`).join('')}</div>
@@ -49,6 +56,7 @@ export function vistaInformes() {
         : '<div class="lista"><div class="fila"><div class="cuerpo t2">Todos están al día.</div></div></div>'}
       ${S.listar('productos').length ? (() => { const pv = porVencer(infoInventario(), diasAlerta()); return `<h2>Mercancía por vencer (${diasAlerta()} días)</h2><div class="lista"><button class="fila fila-btn" id="pvInf"><div class="cuerpo"><div class="t1">${pv.length} lote(s)</div><div class="t2">${pv.filter(x => x.donde === 'consignacion').length} en consignación · ${pv.filter(x => x.donde === 'bodega').length} en bodega</div></div><div class="lado">Ver</div></button></div>`; })() : ''}`;
     q('#pvInf')?.addEventListener('click', verPorVencer);
+    enlazarTabs(pintar);
     q('#meses').onchange = e => { meses = +e.target.value; pintar(); };
     $app.querySelectorAll('[data-mes]').forEach(el => (el.onclick = () => {
       const m = flujo.meses.find(x => x.mes === el.dataset.mes);
@@ -70,4 +78,61 @@ export function vistaInformes() {
     });
   };
   pintar();
+}
+
+// ---------- Ventas ----------
+function datosVentas() {
+  return informeVentas(S.listar('prestamos'), abonosDe, id => persona(id).nombre, rangoPeriodo(periodoVentas), C.hoyISO(), dec());
+}
+const tituloPeriodo = r => `${PERIODOS_VENTAS[periodoVentas]} (${F(r.desde === '0000-01-01' ? (S.listar('prestamos').map(p => p.fecha).sort()[0] || r.hasta) : r.desde)} al ${F(r.hasta)})`;
+
+function vistaVentas(repintar) {
+  const r = datosVentas(), h = r.hoy, pct = v => (v == null ? 'sin costo' : `${String(v).replace('.', ',')} % de margen`);
+  const maxMes = Math.max(1, ...r.porMes.map(m => m.total));
+  $app.innerHTML = `<div class="cabecera"><div><h1>Informes</h1><p>Ventas directas y en consignación: cuánto se vendió, cuánto ganaste y qué está por cobrar.</p></div></div>
+    ${tabsInforme()}
+    <div class="acciones" style="margin-top:0"><button class="btn pri" id="vEnviar">${icon('correo')}Enviarme por correo</button><button class="btn" id="vPdf">${icon('pdf')}Descargar PDF</button>
+      <select id="vPeriodo" style="width:auto" aria-label="Periodo">${Object.entries(PERIODOS_VENTAS).map(([k, v]) => `<option value="${k}" ${k === periodoVentas ? 'selected' : ''}>${v}</option>`).join('')}</select></div>
+    <p class="muted" style="margin:4px 0 0">${esc(tituloPeriodo(r))}</p>
+    <div class="mosaico">
+      <div class="tile t-lav"><div class="et">${icon('dinero')}Total vendido</div><div class="val">${money(r.total.valor)}</div><small>${r.total.unidades} unidades</small></div>
+      <div class="tile t-menta"><div class="et">Ganancia en productos</div><div class="val">${money(r.total.ganancia)}</div><small>${pct(r.margen)}</small></div>
+      <div class="tile t-cielo"><div class="et">Ventas directas</div><div class="val">${money(r.directas.valor)}</div><small>${r.directas.documentos} venta(s) · ganancia ${money(r.directas.ganancia)}</small></div>
+      <div class="tile t-durazno"><div class="et">Vendido en consignación</div><div class="val">${money(r.consignacion.valor)}</div><small>Pagado por consignatarios · ganancia ${money(r.consignacion.ganancia)}</small></div>
+    </div>
+    ${r.total.sinCosto ? `<p class="hint">${money(r.total.sinCosto)} se vendieron en productos sin costo registrado: no se incluyen en la ganancia. Registra el costo en el inventario para verla completa.</p>` : ''}
+    <h2>Cómo está hoy</h2>
+    <div class="mosaico" style="margin-top:0">
+      <div class="tile t-rosa"><div class="et">Por cobrar de ventas directas</div><div class="val">${money(h.porCobrarVentas)}</div><small>${h.vencidoVentas ? `Vencido ${money(h.vencidoVentas)}` : 'Nada vencido'}</small></div>
+      <div class="tile t-rosa"><div class="et">Por cobrar de consignaciones</div><div class="val">${money(h.porCobrarConsig)}</div><small>${h.vencidoConsig ? `Vencido ${money(h.vencidoConsig)}` : 'Nada vencido'}</small></div>
+      <div class="tile t-lav"><div class="et">Mercancía en consignación</div><div class="val">${money(h.consigValor)}</div><small>${h.consigUnidades} und. · costo ${money(h.consigCosto)}</small></div>
+      <div class="tile t-menta"><div class="et">Recaudado en el periodo</div><div class="val">${money(h.recaudadoVentas + h.recaudadoConsig)}</div><small>Directas ${money(h.recaudadoVentas)} · consignación ${money(h.recaudadoConsig)}</small></div>
+    </div>
+    <h2>Ventas por mes</h2>
+    ${r.porMes.length ? `<div class="panel"><div class="barras">${r.porMes.slice(-12).map(m => `<div class="barra-mes" title="${esc(mesTexto(m.mes))}"><span class="v">${compacto(m.total)}</span><span class="b" style="height:${Math.max(2, (m.total / maxMes) * 100)}%"></span><span class="m">${esc(mesTexto(m.mes).split(' ')[0].slice(0, 3))}</span></div>`).join('')}</div>
+      <div class="tabla" style="margin-top:12px"><table><thead><tr><th>Mes</th><th class="num">Directas</th><th class="num">Consignación</th><th class="num">Total</th><th class="num">Costo</th><th class="num">Ganancia</th></tr></thead><tbody>
+      ${r.porMes.map(m => `<tr><td>${esc(mesTexto(m.mes))}</td><td class="num">${money(m.directas)}</td><td class="num">${money(m.consignacion)}</td><td class="num"><b>${money(m.total)}</b></td><td class="num">${money(m.costo)}</td><td class="num"><b>${money(m.ganancia)}</b></td></tr>`).join('')}</tbody>
+      <tfoot><tr><td>Total</td><td class="num">${money(r.directas.valor)}</td><td class="num">${money(r.consignacion.valor)}</td><td class="num">${money(r.total.valor)}</td><td class="num">${money(r.total.costo)}</td><td class="num">${money(r.total.ganancia)}</td></tr></tfoot></table></div></div>`
+      : '<div class="lista"><div class="fila"><div class="cuerpo t2">No hay ventas en este periodo.</div></div></div>'}
+    ${r.productos.length ? `<h2>Productos más vendidos</h2><div class="panel"><div class="tabla"><table><thead><tr><th>Producto</th><th class="num">Unidades</th><th class="num">Vendido</th><th class="num">Ganancia</th></tr></thead><tbody>
+      ${r.productos.slice(0, 10).map(x => `<tr><td>${esc(x.nombre)}</td><td class="num">${x.unidades}</td><td class="num">${money(x.valor)}</td><td class="num">${x.sinCosto === x.valor ? '<span class="muted">sin costo</span>' : money(x.ganancia)}</td></tr>`).join('')}</tbody></table></div>
+      ${r.productos.length > 10 ? `<p class="hint">Se muestran los 10 primeros de ${r.productos.length}. El PDF trae la lista completa.</p>` : ''}</div>` : ''}
+    ${r.personas.length ? `<h2>Por cliente y consignatario</h2><div class="lista">${r.personas.map(x => `<div class="fila"><div class="cuerpo"><div class="t1">${esc(x.nombre)}</div>
+      <div class="t2">${[x.directas ? `Compró ${money(x.directas)}` : '', x.consignacion ? `Vendió en consignación ${money(x.consignacion)}` : '', x.enConsignacion ? `Tiene en consignación ${money(x.enConsignacion)}` : ''].filter(Boolean).join(' · ') || 'Sin ventas en el periodo'}</div></div>
+      <div class="lado">${money(x.porCobrar)}<small>por cobrar</small></div></div>`).join('')}</div>` : ''}
+    <p class="hint">Ventas directas: cuentan en la fecha de la venta, ya descontadas las devoluciones y el descuento. Consignación: cuenta lo que el consignatario pagó como vendido, en la fecha de ese pago. La ganancia es precio menos costo del producto; los intereses de las ventas a cuotas están en "Cartera y flujo".</p>`;
+  enlazarTabs(repintar);
+  q('#vPeriodo').onchange = e => { periodoVentas = e.target.value; repintar(); };
+  const pdf = () => generarInformeVentasPDF({ inf: r, periodo: tituloPeriodo(r), ajustes: aj() });
+  q('#vPdf').onclick = ev => conBoton(ev.currentTarget, async () => (await pdf()).save(`Informe_ventas_${C.hoyISO()}.pdf`));
+  q('#vEnviar').onclick = ev => conBoton(ev.currentTarget, async () => {
+    const a = aj(), para = a.correoInformes || a.copiaOculta || a.prestamistaEmail;
+    if (!para) throw new Error('Escribe tu correo para informes en Ajustes > Correo.');
+    const doc = await pdf();
+    const filas = [['Total vendido', money(r.total.valor)], ['Ganancia en productos', money(r.total.ganancia)], ['Ventas directas', money(r.directas.valor)], ['Vendido en consignación', money(r.consignacion.valor)],
+      ['Por cobrar de ventas directas', money(h.porCobrarVentas)], ['Por cobrar de consignaciones', money(h.porCobrarConsig)], ['Mercancía en consignación', money(h.consigValor)]];
+    const html = plantilla({ titulo: 'Informe de ventas', saludo: 'Hola,', parrafos: [`Periodo: ${tituloPeriodo(r)}. El detalle está en el PDF adjunto.`], filas });
+    await enviarCorreo({ to: para, asunto: `Informe de ventas · ${PERIODOS_VENTAS[periodoVentas]}`, html, text: filas.map(([k, v]) => `${k}: ${v}`).join('\n'), pdfBase64: pdfBase64(doc), filename: `Informe_ventas_${C.hoyISO()}.pdf` });
+    toast(`Informe enviado a ${para}`);
+  });
 }

@@ -76,3 +76,9 @@ Redondeo: a los decimales configurados (COP: 0).
 - Si la cuota está pagada en parte, lo que falta se considera primero capital (los pagos cubren antes administración e intereses), para no sobreestimar la ganancia.
 - Consignaciones sin plan: en la fecha límite se toman los intereses, la administración y la mora pendientes al día de hoy.
 - Ganancia esperada = intereses + administración. No incluye mora (depende de atrasos futuros) ni la ganancia por precio de las ventas (esa se ve en cada venta).
+
+## 14. Informe de ventas
+- **Ventas directas**: cuentan en la fecha de la venta. Valor = (unidades − devueltas) × precio unitario × (total ÷ subtotal), es decir, ya con el descuento general prorrateado.
+- **Consignación**: cuenta lo que el consignatario pagó como vendido (movimientos de pago con detalle de productos), en la fecha de ese pago, al precio pactado.
+- Ganancia en productos = valor vendido − unidades × costo. Lo vendido sin costo registrado se muestra aparte y no entra en la ganancia ni en el margen.
+- "Cómo está hoy" no depende del periodo: por cobrar y vencido de ventas y consignaciones, y mercancía aún en poder de consignatarios (a precio y a costo). "Recaudado" sí es del periodo: pagos recibidos (incluida la cuota inicial).

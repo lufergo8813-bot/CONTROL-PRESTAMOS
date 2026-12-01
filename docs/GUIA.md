@@ -127,6 +127,7 @@ La primera persona creada en Supabase es la **administradora**. Solo ella ve a t
 - **De contado**: queda pagada y registrada en la cuenta que elijas. **A cuotas**: cuota inicial opcional, número de cuotas, cada cuánto, primera fecha e interés opcional. La mora y los recordatorios funcionan igual que en los préstamos y los pagos cuentan para el puntaje.
 - En la venta: **Registrar pago** para las cuotas y **Devolución** para productos devueltos (vuelven al inventario y bajan la deuda, con el descuento aplicado proporcionalmente).
 - En **Cartera** hay un filtro **Ventas**.
+- En **Informes → Ventas** ves, por periodo, lo vendido (directas y en consignación), costo, ganancia y margen, ventas por mes, productos más vendidos, por cliente, lo que está por cobrar y la mercancía en consignación. Se puede descargar en PDF o enviar por correo.
 
 ## Paso 8. Carga masiva y auditoría del inventario
 
