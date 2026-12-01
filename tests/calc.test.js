@@ -162,6 +162,23 @@ t('flujo proyectado por mes', () => {
   assert.deepEqual(f.meses.map(m => [m.mes, m.valor]), [['2026-02', 0], ['2026-03', 100000], ['2026-04', 100000]]);
 });
 
+t('flujo proyectado: separa capital, intereses y administración', () => {
+  const p = { monto: 1000000, fecha: '2026-01-01', interes: { tipo: 'mensual', tasa: 2 }, admin: { tipo: 'fijo_mensual', valor: 10000 }, mora: { activa: false },
+    plan: { tipo: 'cuotas_iguales', numCuotas: 4, periodo: 'mensual', fechaPrimeraCuota: '2026-02-01' } };
+  const cr = C.generarCronograma(p, 0);
+  const f = C.flujoProyectado([{ prestamo: p, abonos: [], nombre: 'A' }], '2026-01-15', 6);
+  assert.equal(f.totalInteres, cr.totales.interes);
+  assert.equal(f.totalAdmin, cr.totales.admin);
+  assert.equal(f.totalCapital, 1000000);
+  assert.equal(f.totalGanancia, cr.totales.interes + cr.totales.admin);
+  for (const m of f.meses) assert.equal(m.valor, m.capital + m.interes + m.admin);
+  // cuota 1 pagada en parte: lo pendiente se toma primero como capital
+  const c1 = cr.filas[0], pago = c1.interes + c1.admin + 1000;
+  const g = C.flujoProyectado([{ prestamo: p, abonos: [{ id: 'a', fecha: '2026-01-20', valor: pago }] , nombre: 'A' }], '2026-01-25', 2);
+  const feb = g.meses.find(m => m.mes === '2026-02');
+  assert.equal(feb.valor, c1.cuota - pago); assert.equal(feb.interes, 0); assert.equal(feb.admin, 0);
+});
+
 t('número a letras', () => {
   assert.equal(C.numeroALetras(1500000), 'UN MILLÓN QUINIENTOS MIL PESOS M/CTE');
   assert.equal(C.numeroALetras(2000000), 'DOS MILLONES DE PESOS M/CTE');

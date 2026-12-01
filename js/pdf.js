@@ -285,7 +285,11 @@ export async function generarInformePDF({ flujo, resumen, personas = [], ajustes
   L.seccion('Resumen');
   L.tabla({ body: resumen.map(([k, v]) => [k, $(v)]), theme: 'plain', styles: { fontSize: 9.5, cellPadding: 1.6 }, columnStyles: { 0: { textColor: GRIS }, 1: { halign: 'right', fontStyle: 'bold' } } });
   L.seccion('Flujo de caja esperado por mes');
-  L.tabla({ head: [['Mes', 'Cobros esperados', 'N° de cuotas']], body: flujo.meses.map(m => [mesTxt(m.mes), $(m.valor), m.detalle.length]), foot: [['TOTAL', $(flujo.totalProyectado), flujo.meses.reduce((s, m) => s + m.detalle.length, 0)]], columnStyles: { 1: { halign: 'right' }, 2: { halign: 'center' } } });
+  L.tabla({ head: [['Mes', 'Cobros esperados', 'Capital', 'Intereses', 'Administración', 'Ganancia', 'Cuotas']],
+    body: flujo.meses.map(m => [mesTxt(m.mes), $(m.valor), $(m.capital), $(m.interes), $(m.admin), $(m.ganancia), m.detalle.length]),
+    foot: [['TOTAL', $(flujo.totalProyectado), $(flujo.totalCapital), $(flujo.totalInteres), $(flujo.totalAdmin), $(flujo.totalGanancia), flujo.meses.reduce((s, m) => s + m.detalle.length, 0)]],
+    columnStyles: { 1: { halign: 'right' }, 2: { halign: 'right' }, 3: { halign: 'right' }, 4: { halign: 'right' }, 5: { halign: 'right', fontStyle: 'bold' }, 6: { halign: 'center' } }, showFoot: 'lastPage' });
+  L.parrafo('Ganancia = intereses + administración que se esperan cobrar si los pagos se hacen en la fecha pactada. No incluye la mora ni la ganancia por precio de las ventas.', { color: GRIS });
   const det = flujo.meses.flatMap(m => m.detalle).slice(0, 80);
   if (det.length) { L.seccion('Detalle de cobros esperados'); L.tabla({ head: [['Fecha', 'Persona', 'Referencia', 'Valor']], body: det.map(x => [fechaLarga(x.fecha, aj), x.nombre, x.prestamo.codigo || '', $(x.valor)]), columnStyles: { 3: { halign: 'right' } } }); }
   L.seccion('Personas que no están al día');

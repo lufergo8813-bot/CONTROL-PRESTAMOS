@@ -7,7 +7,7 @@ import { inventario } from './pdf.js';
 import { $app, esc, q, aj, dec, money, F, num, toast, modal, opciones, abonosDe, siguienteCodigo, prestamistas, avisoUsuraHTML, enlazarUsura, etiquetaCuenta } from './comun.js';
 import { editarPersona, editarPrestamista, editarCuenta } from './editores.js';
 import { elegirDelInventario, chipVence, diasAlerta } from './inventario-ui.js';
-import { pintarMinis } from './fotos.js';
+import { pintarMinis, guardarFoto, obtenerFoto } from './fotos.js';
 
 export const esVenta = p => p?.clase === 'venta';
 /** Abono de la cuota inicial (o del pago de contado) de una venta. */
@@ -188,8 +188,8 @@ export function formVenta(id) {
       const d = x.nuevo, loteId = I.uidLote();
       const lote = { id: loteId, lote: d.lote || '', vence: d.vence || '', cantidad: x.cantidad, ingreso: p.fecha, origen: 'venta' };
       let prod = d.productoId ? S.obtener('productos', d.productoId) : null;
-      if (prod) prod = S.guardar('productos', { ...prod, lotes: [...(prod.lotes || []), lote] });
-      else prod = S.guardar('productos', { nombre: d.nombre, referencia: d.referencia || '', codigoBarras: d.codigoBarras || '', categoria: d.categoria || '', costo: d.costo ?? '', precio: d.precio ?? x.valorUnitario, lotes: [lote], fotoId: null });
+      if (prod) prod = S.guardar('productos', { ...prod, fotoId: prod.fotoId || d.fotoId || null, lotes: [...(prod.lotes || []), lote] });
+      else prod = S.guardar('productos', { nombre: d.nombre, referencia: d.referencia || '', codigoBarras: d.codigoBarras || '', categoria: d.categoria || '', costo: d.costo ?? '', precio: d.precio ?? x.valorUnitario, lotes: [lote], fotoId: d.fotoId || null });
       Object.assign(x, { productoId: prod.id, loteId, lote: lote.lote, vence: lote.vence, costo: d.costo ?? '' });
       delete x.nuevo;
     }
@@ -215,20 +215,35 @@ function productoNuevo(alAgregar) {
   const cats = [...new Set(S.listar('productos').map(x => x.categoria).filter(Boolean))];
   modal(`<h2>Producto que no está en el inventario</h2><p class="muted" style="margin-top:-6px">Al guardar la venta se registra la entrada en el inventario y, al mismo tiempo, la salida por esta venta.</p>
     <form id="fpn" novalidate>
+      <label style="margin-top:0">Foto <span class="muted">(opcional)</span></label>
+      <div class="foto-prod"><div class="foto-caja" id="pnFotoCaja"><span class="sin-foto">${icon('caja')}<small>Sin foto</small></span></div>
+        <div class="foto-acc"><label class="btn sm">${icon('mas')}Tomar foto<input type="file" class="pn-foto" accept="image/*" capture="environment" hidden></label><label class="btn sm">${icon('pdf')}Elegir de la galería<input type="file" class="pn-foto" accept="image/*" hidden></label><button type="button" class="btn sm ghost" id="pnFotoQuitar" hidden>${icon('borrar')}Quitar</button></div></div>
       <label for="pnNom">Nombre del producto</label><input id="pnNom" required list="pnLista" placeholder="Si ya existe, elígelo de la lista">
       <datalist id="pnLista">${S.listar('productos').map(x => `<option value="${esc(x.nombre)}">`).join('')}</datalist>
       <div class="f2"><div><label for="pnRef">Referencia</label><input id="pnRef"></div><div><label for="pnCb">Código de barras</label><input id="pnCb" inputmode="numeric"></div></div>
       <div class="f2"><div><label for="pnCat">Categoría</label><input id="pnCat" list="pnCats"><datalist id="pnCats">${cats.map(c => `<option value="${esc(c)}">`).join('')}</datalist></div><div><label for="pnLote">Lote</label><input id="pnLote"></div></div>
       <div class="f3"><div><label for="pnCosto">Costo unitario</label><input id="pnCosto" type="number" inputmode="decimal" min="0" step="any"></div><div><label for="pnPrecio">Precio de venta</label><input id="pnPrecio" type="number" inputmode="decimal" min="0" step="any" required></div><div><label for="pnCant">Cantidad vendida</label><input id="pnCant" type="number" inputmode="decimal" min="0" step="any" value="1" required></div></div>
       <label for="pnVence">Fecha de vencimiento <span class="muted">(opcional)</span></label><input id="pnVence" type="date">
+
       <div class="hint" id="pnAviso"></div>
       <div class="acciones"><button class="btn pri">${icon('check')}Agregar a la venta</button><button type="button" class="btn ghost" data-cerrar>Cancelar</button></div></form>`, (box, cerrar) => {
     const f = q('#fpn', box);
+    let fotoId = null;
+    const pintarFoto = async () => {
+      const fo = fotoId ? await obtenerFoto(fotoId) : null;
+      q('#pnFotoCaja', box).innerHTML = fo ? `<img src="${fo.img}" alt="Foto del producto">` : `<span class="sin-foto">${icon('caja')}<small>Sin foto</small></span>`;
+      q('#pnFotoQuitar', box).hidden = !fo;
+    };
+    box.querySelectorAll('.pn-foto').forEach(inp => (inp.onchange = async e => {
+      const file = e.target.files[0]; e.target.value = ''; if (!file) return;
+      try { fotoId = await guardarFoto(file); await pintarFoto(); } catch { toast('No se pudo leer la foto. Prueba con otra imagen.', true); }
+    }));
+    q('#pnFotoQuitar', box).onclick = () => { fotoId = null; pintarFoto(); };
     const existente = () => { const n = q('#pnNom', box).value.trim().toLowerCase(); return S.listar('productos').find(x => x.nombre.trim().toLowerCase() === n) || null; };
     q('#pnNom', box).addEventListener('input', () => {
       const ex = existente();
       q('#pnAviso', box).textContent = ex ? `"${ex.nombre}" ya existe en el inventario: se le agregará un lote nuevo con esta cantidad.` : '';
-      if (ex) { if (!q('#pnPrecio', box).value) q('#pnPrecio', box).value = ex.precio || ''; if (!q('#pnCosto', box).value && ex.costo !== '' && ex.costo != null) q('#pnCosto', box).value = ex.costo; }
+      if (ex) { if (!q('#pnPrecio', box).value) q('#pnPrecio', box).value = ex.precio || ''; if (!q('#pnCosto', box).value && ex.costo !== '' && ex.costo != null) q('#pnCosto', box).value = ex.costo; if (!fotoId && ex.fotoId) { fotoId = ex.fotoId; pintarFoto(); } }
     });
     f.onsubmit = ev => {
       ev.preventDefault();
@@ -237,9 +252,9 @@ function productoNuevo(alAgregar) {
       if (!(cant > 0)) return toast('Escribe la cantidad vendida', true);
       if (!(precio > 0)) return toast('Escribe el precio de venta', true);
       const ex = existente(), costo = costoTxt === '' ? '' : num(costoTxt);
-      const d = { productoId: ex?.id || null, nombre, referencia: q('#pnRef', box).value.trim(), codigoBarras: q('#pnCb', box).value.trim(), categoria: q('#pnCat', box).value.trim(), costo, precio, lote: q('#pnLote', box).value.trim(), vence: q('#pnVence', box).value };
+      const d = { productoId: ex?.id || null, nombre, referencia: q('#pnRef', box).value.trim(), codigoBarras: q('#pnCb', box).value.trim(), categoria: q('#pnCat', box).value.trim(), costo, precio, lote: q('#pnLote', box).value.trim(), vence: q('#pnVence', box).value, fotoId };
       cerrar();
-      alAgregar({ descripcion: nombre + (d.lote ? ` (lote ${d.lote})` : ''), cantidad: cant, valorUnitario: precio, precioLista: precio, costo, vence: d.vence, fotoId: ex?.fotoId || null, nuevo: d });
+      alAgregar({ descripcion: nombre + (d.lote ? ` (lote ${d.lote})` : ''), cantidad: cant, valorUnitario: precio, precioLista: precio, costo, vence: d.vence, fotoId: fotoId || ex?.fotoId || null, nuevo: d });
     };
   });
 }

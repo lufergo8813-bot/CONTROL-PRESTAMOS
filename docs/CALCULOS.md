@@ -70,3 +70,9 @@ Redondeo: a los decimales configurados (COP: 0).
 - Defectuoso: |físico − sistema| > 0. Aprobada si defectuosos ≤ Ac.
 - Exactitud por ítems = ítems sin diferencia ÷ ítems contados. Exactitud por unidades = 1 − Σ|dif| ÷ Σ sistema. Valor de la diferencia = Σ (físico − sistema) × costo.
 - Nota: Excelente ≥ 98 %, Buena ≥ 95 %, Regular ≥ 90 %, Deficiente < 90 % (exactitud por ítems).
+
+## 13. Ganancia esperada en el flujo de caja
+- Para cada cuota futura del plan (préstamos y ventas a cuotas) se toma lo que falta por pagar y se separa en capital, intereses y administración según el plan de pagos.
+- Si la cuota está pagada en parte, lo que falta se considera primero capital (los pagos cubren antes administración e intereses), para no sobreestimar la ganancia.
+- Consignaciones sin plan: en la fecha límite se toman los intereses, la administración y la mora pendientes al día de hoy.
+- Ganancia esperada = intereses + administración. No incluye mora (depende de atrasos futuros) ni la ganancia por precio de las ventas (esa se ve en cada venta).

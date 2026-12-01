@@ -394,9 +394,18 @@ export function scorePersona(items, hoy = hoyISO(), dec = 0) {
 
 // ---------- Flujo de caja proyectado ----------
 /** items: [{ prestamo, abonos, nombre }]. Devuelve lo vencido y lo esperado por mes. */
+/**
+ * Flujo de caja esperado por mes, con su composición: capital, intereses y administración (la ganancia).
+ * Si una cuota está pagada en parte, lo que falta se toma como capital primero (los pagos cubren antes
+ * administración e intereses), así la ganancia proyectada no se sobreestima.
+ */
 export function flujoProyectado(items, hoy = hoyISO(), meses = 6, dec = 0) {
   const porMes = {}, vencidos = [], sinFecha = [];
   const limite = addMonths(hoy.slice(0, 8) + '01', meses);
+  const agregar = (k, d) => {
+    const m = (porMes[k] = porMes[k] || { valor: 0, capital: 0, interes: 0, admin: 0, mora: 0, detalle: [] });
+    m.valor += d.valor; m.capital += d.capital; m.interes += d.interes; m.admin += d.admin; m.mora += d.mora || 0; m.detalle.push(d);
+  };
   for (const { prestamo, abonos, nombre } of items) {
     const e = estadoCuenta(prestamo, abonos, hoy, dec);
     if (e.estado === 'pagado') continue;
@@ -410,17 +419,23 @@ export function flujoProyectado(items, hoy = hoyISO(), meses = 6, dec = 0) {
         if (f.fecha < hoy) continue;
         const pend = redondear(Math.max(0, Math.min(f.cuota, acum - Math.max(ini, cubre))), dec);
         if (pend <= 0 || f.fecha >= limite) continue;
-        const k = f.fecha.slice(0, 7); (porMes[k] = porMes[k] || { valor: 0, detalle: [] });
-        porMes[k].valor += pend; porMes[k].detalle.push({ nombre, fecha: f.fecha, valor: pend, prestamo });
+        const capital = Math.min(pend, f.capital), interes = Math.min(pend - capital, f.interes), admin = Math.max(0, pend - capital - interes);
+        agregar(f.fecha.slice(0, 7), { nombre, fecha: f.fecha, valor: pend, capital, interes, admin, mora: 0, prestamo });
       }
     } else if (prestamo.fechaLimite && prestamo.fechaLimite >= hoy && prestamo.fechaLimite < limite) {
-      const k = prestamo.fechaLimite.slice(0, 7); (porMes[k] = porMes[k] || { valor: 0, detalle: [] });
-      porMes[k].valor += e.totalParaSaldar; porMes[k].detalle.push({ nombre, fecha: prestamo.fechaLimite, valor: e.totalParaSaldar, prestamo });
+      const interes = e.interesPendiente || 0, admin = e.adminPendiente || 0, mora = e.moraPendiente || 0;
+      agregar(prestamo.fechaLimite.slice(0, 7), { nombre, fecha: prestamo.fechaLimite, valor: e.totalParaSaldar, capital: Math.max(0, e.totalParaSaldar - interes - admin - mora), interes, admin, mora, prestamo });
     } else if (!prestamo.fechaLimite) sinFecha.push({ nombre, prestamo, valor: e.totalParaSaldar });
   }
-  const lista = [];
-  for (let m = hoy.slice(0, 8) + '01'; m < limite; m = addMonths(m, 1)) { const k = m.slice(0, 7); lista.push({ mes: k, valor: redondear(porMes[k]?.valor || 0, dec), detalle: (porMes[k]?.detalle || []).sort((a, b) => a.fecha.localeCompare(b.fecha)) }); }
-  return { vencidos: vencidos.sort((a, b) => b.valor - a.valor), totalVencido: redondear(vencidos.reduce((s, v) => s + v.valor, 0), dec), meses: lista, totalProyectado: redondear(lista.reduce((s, m) => s + m.valor, 0), dec), sinFecha };
+  const lista = [], r = v => redondear(v || 0, dec);
+  for (let m = hoy.slice(0, 8) + '01'; m < limite; m = addMonths(m, 1)) {
+    const k = m.slice(0, 7), x = porMes[k];
+    lista.push({ mes: k, valor: r(x?.valor), capital: r(x?.capital), interes: r(x?.interes), admin: r(x?.admin), mora: r(x?.mora), ganancia: r((x?.interes || 0) + (x?.admin || 0)),
+      detalle: (x?.detalle || []).sort((a, b) => a.fecha.localeCompare(b.fecha)) });
+  }
+  const tot = k => r(lista.reduce((s, m) => s + m[k], 0));
+  return { vencidos: vencidos.sort((a, b) => b.valor - a.valor), totalVencido: r(vencidos.reduce((s, v) => s + v.valor, 0)), meses: lista,
+    totalProyectado: tot('valor'), totalCapital: tot('capital'), totalInteres: tot('interes'), totalAdmin: tot('admin'), totalGanancia: tot('ganancia'), sinFecha };
 }
 
 // ---------- Número a letras (para el pagaré) ----------
