@@ -100,4 +100,9 @@ t('venta directa descuenta inventario y la devolución lo regresa', () => {
   const r2 = I.existencias(productos, docs, id => movs[id], { excluirConsignacion: 'v1' })['p'];
   assert.equal(r2.disponible, 7);
 });
+t('valor en bodega a costo y a precio, con faltantes', () => {
+  const info = { a: { producto: { costo: 1000, precio: 2000 }, disponible: 3 }, b: { producto: { costo: '', precio: 500 }, disponible: 2 }, c: { producto: { costo: 10, precio: 0 }, disponible: 0 } };
+  const v = I.valorBodega(info);
+  assert.deepEqual([v.unidades, v.costo, v.precio, v.sinCosto, v.sinPrecio, v.productos], [5, 3000, 7000, 1, 0, 2]);
+});
 console.log(`\n${ok} pruebas superadas`);

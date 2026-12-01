@@ -30,15 +30,18 @@ export function vistaInventario() {
       .filter(x => !t || [x.producto.nombre, x.producto.referencia, x.producto.codigoBarras, x.producto.categoria].join(' ').toLowerCase().includes(t))
       .filter(x => !filtroInv.soloAlerta || pv.some(v => v.producto.id === x.producto.id))
       .sort((a, b) => a.producto.nombre.localeCompare(b.producto.nombre));
-    const tot = Object.values(info).reduce((s, x) => ({ bod: s.bod + x.disponible * Number(x.producto.costo || 0), cons: s.cons + x.enConsignacion * Number(x.producto.precio || 0), u: s.u + x.disponible }), { bod: 0, cons: 0, u: 0 });
+    const tot = Object.values(info).reduce((s, x) => ({ cons: s.cons + x.enConsignacion * Number(x.producto.precio || 0) }), { cons: 0 });
+    const vb = I.valorBodega(info);
     $app.innerHTML = `<a class="volver" href="#/ajustes">${icon('atras')}Ajustes</a>
       <div class="cabecera"><div><h1>Inventario</h1><p>Productos, lotes y existencias a la fecha.</p></div><button class="btn pri" id="nuevoProd">${icon('mas')}Producto</button></div>
       <div class="mosaico" style="margin-top:0">
-        <div class="tile t-lav"><div class="et">${icon('lista')}En bodega</div><div class="val">${tot.u} und.</div></div>
-        <div class="tile t-cielo"><div class="et">${icon('dinero')}Valor en bodega (costo)</div><div class="val">${money(tot.bod)}</div></div>
+        <div class="tile t-lav"><div class="et">${icon('lista')}En bodega</div><div class="val">${vb.unidades} und.</div><small>${vb.productos} producto(s)</small></div>
+        <div class="tile t-cielo"><div class="et">${icon('dinero')}Valor en bodega a costo</div><div class="val">${money(vb.costo)}</div>${vb.sinCosto ? `<small>Faltan ${vb.sinCosto} producto(s) sin costo</small>` : '<small>Todos con costo</small>'}</div>
+        <div class="tile t-menta"><div class="et">${icon('dinero')}Valor en bodega a precio de venta</div><div class="val">${money(vb.precio)}</div>${vb.sinPrecio ? `<small>Faltan ${vb.sinPrecio} producto(s) sin precio</small>` : '<small>Todos con precio</small>'}</div>
         <div class="tile t-durazno"><div class="et">${icon('personas')}En consignación (precio)</div><div class="val">${money(tot.cons)}</div></div>
         <button class="tile t-rosa tile-btn" id="verAlertas"><div class="et">${icon('alerta')}Vencen en ${dias} días</div><div class="val">${pv.length} lote(s)</div></button>
       </div>
+      ${vb.sinCosto || vb.sinPrecio ? `<div class="alerta">El valor de la bodega está incompleto: ${vb.sinCosto} producto(s) con existencias no tienen costo${vb.sinPrecio ? ` y ${vb.sinPrecio} no tienen precio de venta` : ''}. <button class="btn sm pri" id="completarValores" style="margin-top:8px">${icon('editar')}Completar costos y precios</button></div>` : ''}
       <div class="acciones"><button class="btn" id="excel">${icon('respaldo')}Excel del inventario</button><button class="btn" id="carga">${icon('mas')}Cargar en bloque (plantilla)</button><a class="btn" href="#/auditoria">${icon('check')}Auditoría</a></div>
       <div class="fila-campo" style="margin-top:6px"><div class="buscar">${icon('buscar')}<input id="bInv" type="search" placeholder="Buscar por nombre, referencia o código" value="${esc(filtroInv.texto)}"></div><button class="btn" id="scanBuscar" aria-label="Escanear">${icon('barras')}</button></div>
       <div class="filtros"><button data-cat="" class="${!filtroInv.categoria && !filtroInv.soloAlerta ? 'on' : ''}">Todos</button>${filtroInv.soloAlerta ? '<button class="on" data-alerta>Por vencer ✕</button>' : ''}${categorias().map(c => `<button data-cat="${esc(c)}" class="${filtroInv.categoria === c ? 'on' : ''}">${esc(c)}</button>`).join('')}</div>
@@ -59,6 +62,7 @@ export function vistaInventario() {
     qa('[data-cat]').forEach(b => (b.onclick = () => { filtroInv.categoria = b.dataset.cat; filtroInv.soloAlerta = false; pintar(); }));
     q('[data-alerta]')?.addEventListener('click', () => { filtroInv.soloAlerta = false; pintar(); });
     q('#verAlertas').onclick = () => verPorVencer();
+    q('#completarValores')?.addEventListener('click', () => completarValores(pintar));
     q('#excel').onclick = () => dialogoExcel();
     q('#carga').onclick = () => dialogoCarga(pintar);
     $app.onclick = e => { const b = e.target.closest('[data-prod]'); if (b) editarProducto(S.obtener('productos', b.dataset.prod), pintar); };
@@ -245,4 +249,37 @@ function elegirDelInventarioConCodigo(opts, alElegir, codigo, cantPrevias) {
   const inp = q(`[data-sel="${p.id}"]`, box);
   Object.entries(cantPrevias || {}).forEach(([k, v]) => { const i = q(`[data-sel="${k}"]`, box); if (i) { i.value = v; i.dispatchEvent(new Event('input', { bubbles: true })); } });
   if (inp && !inp.disabled) { inp.value = num(inp.value) + 1; inp.dispatchEvent(new Event('input', { bubbles: true })); inp.focus(); inp.scrollIntoView({ block: 'center' }); }
+}
+
+/** Pantalla rápida para escribir costo y precio de los productos que no los tienen. */
+export function completarValores(despues) {
+  const info = infoInventario();
+  const falta = v => v === '' || v == null || !(Number(v) > 0);
+  const lista = Object.values(info).filter(x => falta(x.producto.costo) || falta(x.producto.precio))
+    .sort((a, b) => (b.disponible > 0) - (a.disponible > 0) || a.producto.nombre.localeCompare(b.producto.nombre));
+  if (!lista.length) return toast('Todos los productos tienen costo y precio');
+  modal(`<h2>Completar costos y precios</h2>
+    <p class="muted" style="margin-top:-6px">${lista.length} producto(s) sin costo o sin precio. Escribe solo los que sepas; los demás quedan igual. Primero aparecen los que tienen existencias.</p>
+    <form id="fcv" novalidate><div class="tabla"><table><thead><tr><th>Producto</th><th class="num">Und.</th><th class="num">Costo</th><th class="num">Precio</th></tr></thead><tbody>
+      ${lista.map(({ producto: p, disponible }) => `<tr><td>${esc(p.nombre)}${p.referencia ? `<div class="muted">${esc(p.referencia)}</div>` : ''}</td><td class="num">${disponible}</td>
+        <td class="num"><input class="mini" style="width:84px" type="number" inputmode="decimal" min="0" step="any" data-id="${p.id}" data-k="costo" value="${falta(p.costo) ? '' : esc(p.costo)}" aria-label="Costo de ${esc(p.nombre)}"></td>
+        <td class="num"><input class="mini" style="width:84px" type="number" inputmode="decimal" min="0" step="any" data-id="${p.id}" data-k="precio" value="${falta(p.precio) ? '' : esc(p.precio)}" aria-label="Precio de ${esc(p.nombre)}"></td></tr>`).join('')}
+    </tbody></table></div>
+    <p class="hint" id="cvTot"></p>
+    <div class="acciones"><button class="btn pri">${icon('check')}Guardar valores</button><button type="button" class="btn ghost" data-cerrar>Cancelar</button></div></form>`, (box, cerrar) => {
+    const f = q('#fcv', box);
+    const leer = () => { const m = {}; qa('[data-id]', box).forEach(i => { if (i.value !== '') (m[i.dataset.id] = m[i.dataset.id] || {})[i.dataset.k] = num(i.value); }); return m; };
+    const total = () => { const m = leer(); let c = 0, pr = 0; for (const { producto: p, disponible } of lista) { c += disponible * Number(m[p.id]?.costo ?? (falta(p.costo) ? 0 : p.costo)); pr += disponible * Number(m[p.id]?.precio ?? (falta(p.precio) ? 0 : p.precio)); } q('#cvTot', box).textContent = `Con lo escrito, estos productos suman en bodega ${money(c)} a costo y ${money(pr)} a precio de venta.`; };
+    f.addEventListener('input', total); total();
+    f.onsubmit = ev => {
+      ev.preventDefault();
+      const m = leer(); let n = 0;
+      for (const [id, v] of Object.entries(m)) {
+        if (Object.values(v).some(x => !(x >= 0))) return toast('Revisa los valores: deben ser números', true);
+        const p = S.obtener('productos', id); if (!p) continue;
+        S.guardar('productos', { ...p, ...v }); n++;
+      }
+      cerrar(); toast(n ? `Valores guardados en ${n} producto(s)` : 'No escribiste ningún valor'); despues?.();
+    };
+  }, { ancho: true });
 }

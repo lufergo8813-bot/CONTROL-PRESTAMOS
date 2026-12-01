@@ -167,3 +167,16 @@ export function calificarAuditoria(items, plan) {
 
 /** Documentos que mueven inventario (consignaciones y ventas directas). */
 export const mueveInventario = p => p && (p.clase === 'consignacion' || p.clase === 'venta');
+
+/** Valor de la mercancía en bodega a costo y a precio de venta, y cuántos productos con existencias no tienen costo o precio. */
+export function valorBodega(info) {
+  const sinValor = v => v === '' || v == null || !(Number(v) > 0);
+  const r = { unidades: 0, costo: 0, precio: 0, sinCosto: 0, sinPrecio: 0, unidSinCosto: 0, unidSinPrecio: 0, productos: 0 };
+  for (const { producto: p, disponible } of Object.values(info)) {
+    if (!(disponible > 0)) continue;
+    r.productos++; r.unidades += disponible;
+    if (sinValor(p.costo)) { r.sinCosto++; r.unidSinCosto += disponible; } else r.costo += disponible * Number(p.costo);
+    if (sinValor(p.precio)) { r.sinPrecio++; r.unidSinPrecio += disponible; } else r.precio += disponible * Number(p.precio);
+  }
+  return r;
+}

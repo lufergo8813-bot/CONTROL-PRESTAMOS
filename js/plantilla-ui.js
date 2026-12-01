@@ -51,7 +51,8 @@ export async function descargarPlantilla() {
     ['Qué revisa la app antes de cargar', true],
     ['• Reconoce si el producto ya existe por código de barras, luego por referencia y luego por nombre. Si existe, solo le agrega el lote nuevo.'],
     ['• Si el mismo lote (mismo código de lote y misma fecha de vencimiento) ya está en el inventario o repetido en el archivo, lo omite para no duplicar unidades.'],
-    ['• No cambia el precio ni el costo de un producto que ya existe; te avisa si son distintos.'],
+    ['• No cambia el precio ni el costo de un producto que ya existe; te avisa si son distintos. Si el producto no tenía costo o precio, sí lo completa.'],
+    ['• Para completar solo costos y precios de productos ya cargados: una fila por producto con su nombre (o código), el costo, el precio y Cantidad 0.'],
     ['• Muestra cada fila con su estado (nuevo producto, lote nuevo, omitido o con error) y solo carga cuando confirmas.'],
     ['• Las filas con error no se cargan: corrígelas en el archivo y vuelve a cargarlo; lo ya cargado se reconoce y no se duplica.'],
   ];
@@ -62,7 +63,7 @@ export async function descargarPlantilla() {
 }
 
 const ESTADOS = {
-  nuevo_producto: ['ok', 'Producto nuevo'], nuevo_lote: ['done', 'Lote nuevo'], duplicado: ['gris', 'Omitido: ya existe'],
+  nuevo_producto: ['ok', 'Producto nuevo'], nuevo_lote: ['done', 'Lote nuevo'], completa: ['warn', 'Completa costo o precio'], duplicado: ['gris', 'Omitido: ya existe'],
   error: ['bad', 'Con error'], ejemplo: ['gris', 'Ejemplo'],
 };
 
@@ -72,12 +73,12 @@ export function dialogoCarga(despues) {
   const pintar = box => {
     if (!leido) { q('#cmRes', box).innerHTML = ''; q('#cmOk', box).hidden = true; return; }
     plan = planificar(leido.filas, S.listar('productos'), { fecha1904: leido.fecha1904, nombresFotos: new Set(fotos.keys()) });
-    const r = plan.resumen, cargables = r.nuevosProductos + r.nuevosLotes;
+    const r = plan.resumen, cargables = r.nuevosProductos + r.nuevosLotes + r.completados;
     const conFoto = plan.items.filter(i => ['nuevo_producto', 'nuevo_lote'].includes(i.estado) && fotoDe(i)).length;
     q('#cmRes', box).innerHTML = `<div class="mosaico" style="margin-top:6px">
         <div class="tile t-menta"><div class="et">Productos nuevos</div><div class="val">${r.nuevosProductos}</div></div>
         <div class="tile t-cielo"><div class="et">Lotes nuevos</div><div class="val">${r.nuevosLotes}</div></div>
-        <div class="tile t-lav"><div class="et">Omitidos (ya existen)</div><div class="val">${r.duplicados}</div></div>
+        <div class="tile t-lav"><div class="et">Omitidos (ya existen)</div><div class="val">${r.duplicados}</div>${r.completados ? `<small>${r.completados} completan costo o precio</small>` : ''}</div>
         <div class="tile t-rosa"><div class="et">Con error</div><div class="val">${r.errores}</div></div></div>
       <p class="muted">${r.unidades} unidades por cargar · ${conFoto} con foto · hoja "${esc(leido.hoja)}"</p>
       ${r.errores ? '<div class="alerta">Las filas con error no se cargarán. Puedes cargar las demás ahora y luego corregir el archivo y cargarlo otra vez: lo ya cargado no se duplica.</div>' : ''}
@@ -133,9 +134,19 @@ export function dialogoCarga(despues) {
       const hoy = new Date().toISOString().slice(0, 10), creados = new Map();
       let np = 0, nl = 0, fallasFoto = 0;
       const subirFoto = async i => { const b = fotoDe(i); if (!b) return null; try { return await guardarFoto(b); } catch { fallasFoto++; return null; } };
+      const vacioV = v => v === '' || v == null || !(Number(v) > 0);
+      let nc = 0;
       for (const i of plan.items) {
-        if (!['nuevo_producto', 'nuevo_lote'].includes(i.estado)) continue;
+        if (!['nuevo_producto', 'nuevo_lote', 'completa'].includes(i.estado)) continue;
         const d = i.datos;
+        if (i.estado === 'completa') {
+          const p = S.obtener('productos', i.productoId); if (!p) continue;
+          const extra = {};
+          if (vacioV(p.costo) && d.costo > 0) extra.costo = d.costo;
+          if (vacioV(p.precio) && d.precio > 0) extra.precio = d.precio;
+          if (Object.keys(extra).length) { S.guardar('productos', { ...p, ...extra }); nc++; }
+          continue;
+        }
         const lote = d.cantidad > 0 ? { id: I.uidLote(), lote: d.lote, vence: d.vence || '', cantidad: d.cantidad, ingreso: hoy, origen: 'plantilla' } : null;
         const id = i.productoId || creados.get(i.claveProducto);
         if (!id) {
@@ -147,12 +158,14 @@ export function dialogoCarga(despues) {
           const extra = {};
           if (!p.fotoId) { const fotoId = await subirFoto(i); if (fotoId) extra.fotoId = fotoId; }
           for (const k of ['referencia', 'codigoBarras', 'categoria']) if (!p[k] && d[k]) extra[k] = d[k];
+          if (vacioV(p.costo) && d.costo > 0) extra.costo = d.costo;
+          if (vacioV(p.precio) && d.precio > 0) extra.precio = d.precio;
           S.guardar('productos', { ...p, ...extra, lotes: lote ? [...(p.lotes || []), lote] : p.lotes });
           if (lote) nl++;
         }
       }
       cerrar();
-      toast(`Cargados: ${np} producto(s) nuevo(s) y ${nl} lote(s)${fallasFoto ? ` · ${fallasFoto} foto(s) no se pudieron leer` : ''}`, !!fallasFoto);
+      toast(`Cargados: ${np} producto(s) nuevo(s) y ${nl} lote(s)${nc ? ` · ${nc} completado(s) con costo o precio` : ''}${fallasFoto ? ` · ${fallasFoto} foto(s) no se pudieron leer` : ''}`, !!fallasFoto);
       despues?.();
     });
   }, { ancho: true });

@@ -7,7 +7,7 @@ import { informeVentas, rangoPeriodo, PERIODOS_VENTAS } from './informe-ventas.j
 import { enviarCorreo, plantilla } from './email.js';
 import { verPorVencer, diasAlerta } from './inventario-ui.js';
 import { infoInventario } from './excel.js';
-import { porVencer } from './inventario.js';
+import { porVencer, valorBodega } from './inventario.js';
 import { $app, esc, q, aj, dec, money, F, mesTexto, persona, abonosDe, scoreDe, chipScore, chip, conBoton, toast, modal } from './comun.js';
 
 const compacto = v => '$' + new Intl.NumberFormat('es-CO', { notation: 'compact', maximumFractionDigits: 1 }).format(v);
@@ -105,6 +105,7 @@ function vistaVentas(repintar) {
     <div class="mosaico" style="margin-top:0">
       <div class="tile t-rosa"><div class="et">Por cobrar de ventas directas</div><div class="val">${money(h.porCobrarVentas)}</div><small>${h.vencidoVentas ? `Vencido ${money(h.vencidoVentas)}` : 'Nada vencido'}</small></div>
       <div class="tile t-rosa"><div class="et">Por cobrar de consignaciones</div><div class="val">${money(h.porCobrarConsig)}</div><small>${h.vencidoConsig ? `Vencido ${money(h.vencidoConsig)}` : 'Nada vencido'}</small></div>
+      ${(() => { const vb = valorBodega(infoInventario()); return vb.productos ? `<div class="tile t-cielo"><div class="et">Mercancía en bodega</div><div class="val">${money(vb.precio)}</div><small>A precio de venta · ${vb.unidades} und. · a costo ${money(vb.costo)}${vb.sinCosto || vb.sinPrecio ? `<br>Incompleto: ${vb.sinCosto} sin costo, ${vb.sinPrecio} sin precio` : ''}</small></div>` : ''; })()}
       <div class="tile t-lav"><div class="et">Mercancía en consignación</div><div class="val">${money(h.consigValor)}</div><small>${h.consigUnidades} und. · costo ${money(h.consigCosto)}</small></div>
       <div class="tile t-menta"><div class="et">Recaudado en el periodo</div><div class="val">${money(h.recaudadoVentas + h.recaudadoConsig)}</div><small>Directas ${money(h.recaudadoVentas)} · consignación ${money(h.recaudadoConsig)}</small></div>
     </div>

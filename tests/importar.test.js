@@ -49,4 +49,13 @@ t('código de barras en conflicto', () => {
   const r = M.planificar([F(2, { nombre: 'X', referencia: 'PR-1', codigoBarras: '999', cantidad: 1 })], actuales);
   assert.equal(r.items[0].estado, 'error');
 });
+t('completa costo y precio vacíos sin duplicar lotes', () => {
+  const { items, resumen } = M.planificar([
+    F(2, { nombre: 'Crema Facial', costo: 9000, precio: 21000, cantidad: 0 }), // solo completa costo (precio ya tenía)
+    F(3, { nombre: 'Perfume Rosa', codigoBarras: '7701234567890', costo: 1, precio: 2, lote: 'A', vence: '31/01/2027', cantidad: 5 }), // ya tiene ambos: duplicado
+  ], actuales);
+  assert.equal(items[0].estado, 'completa'); assert.ok(items[0].mensajes.some(m => m.includes('no tenía costo')));
+  assert.ok(items[0].mensajes.some(m => m.includes('se conserva el precio')));
+  assert.equal(items[1].estado, 'duplicado'); assert.equal(resumen.completados, 1);
+});
 console.log(`\n${ok} pruebas correctas`);

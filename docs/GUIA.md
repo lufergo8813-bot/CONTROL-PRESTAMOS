@@ -131,6 +131,8 @@ La primera persona creada en Supabase es la **administradora**. Solo ella ve a t
 
 ## Paso 8. Carga masiva y auditoría del inventario
 
+- **Valor de la bodega**: en Inventario ves el valor a costo y a precio de venta. Si hay productos sin costo o sin precio, aparece **Completar costos y precios**, una tabla para escribirlos todos de una vez. También puedes completarlos con la plantilla (fila con el nombre, costo, precio y Cantidad 0).
+
 - **Inventario → Cargar en bloque (plantilla)** → *Descargar plantilla*. Una fila por producto y lote. La foto se puede pegar sobre la celda de la columna Foto, o escribir el nombre del archivo y luego tocar **Elegir fotos**.
 - Al cargar el archivo, la app muestra cada fila como *Producto nuevo*, *Lote nuevo*, *Omitido: ya existe* o *Con error*, y solo guarda cuando usted confirma. Cargar el mismo archivo dos veces no duplica nada.
 - **Auditoría**: elija el nivel AQL, la app toma la muestra al azar, se cuenta lo físico (sin ver la cifra del sistema) y se califica. Si hay diferencias, la administradora o la socia deciden si se ajusta el inventario. Todo queda en el historial.

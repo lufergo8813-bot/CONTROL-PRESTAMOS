@@ -75,7 +75,7 @@ const esEjemplo = n => /^ejemplo\b/i.test(String(n || '').trim());
  * Compara las filas de la plantilla con el inventario actual.
  * filas: [{ fila, valores: {...por clave}, imagen? }] · productos: lista actual · fotosArchivos: Set de nombres normalizados elegidos
  * Devuelve { items: [{ fila, estado, mensajes[], producto, lote, claveProducto, ... }], resumen }
- * estado: 'nuevo_producto' | 'nuevo_lote' | 'duplicado' | 'error' | 'ejemplo' | 'vacia'
+ * estado: 'nuevo_producto' | 'nuevo_lote' | 'completa' (solo completa costo/precio vacíos) | 'duplicado' | 'error' | 'ejemplo'
  */
 export function planificar(filas, productos, { fecha1904 = false, nombresFotos = new Set() } = {}) {
   const vivos = productos.filter(p => !p.deleted);
@@ -127,16 +127,22 @@ export function planificar(filas, productos, { fecha1904 = false, nombresFotos =
     lotesVistos.set(clave, vistos);
     const base = { ...it, nombre: d.nombre, datos: d, claveProducto: clave, productoId: existente?.id || null };
     if (existente) {
-      if (d.precio !== null && Number(existente.precio || 0) !== d.precio) base.mensajes.push(`Ya existe con precio ${existente.precio || 0}: se conserva el precio actual.`);
-      if (d.costo !== null && existente.costo !== '' && existente.costo !== undefined && Number(existente.costo) !== d.costo) base.mensajes.push(`Ya existe con costo ${existente.costo}: se conserva el costo actual.`);
+      const vacioV = v => v === '' || v == null || !(Number(v) > 0);
+      if (d.precio !== null && d.precio > 0 && vacioV(existente.precio)) base.mensajes.push('El producto no tenía precio: se completa con el de la plantilla.');
+      else if (d.precio !== null && Number(existente.precio || 0) !== d.precio) base.mensajes.push(`Ya existe con precio ${existente.precio || 0}: se conserva el precio actual.`);
+      if (d.costo !== null && d.costo > 0 && vacioV(existente.costo)) base.mensajes.push('El producto no tenía costo: se completa con el de la plantilla.');
+      else if (d.costo !== null && !vacioV(existente.costo) && Number(existente.costo) !== d.costo) base.mensajes.push(`Ya existe con costo ${existente.costo}: se conserva el costo actual.`);
       if (normal(existente.nombre) !== normal(d.nombre)) base.mensajes.push(`Se reconoció como "${existente.nombre}" por ${por}.`);
     } else if (nuevos.has(clave)) {
       const n = nuevos.get(clave).datos;
       if (d.precio !== null && n.precio !== null && n.precio !== d.precio) base.mensajes.push(`Este producto aparece en la fila ${nuevos.get(clave).fila} con otro precio: se usa el de esa fila.`);
     }
+    const completa = existente && !nuevos.has(clave) && base.mensajes.some(m => m.includes('se completa'));
     if (d.cantidad === 0) {
+      if (completa) { items.push({ ...base, estado: 'completa' }); continue; }
       if (existente || nuevos.has(clave)) { items.push({ ...base, estado: 'duplicado', mensajes: ['El producto ya existe y la cantidad es 0: no hay nada que cargar.', ...base.mensajes] }); continue; }
     } else if (vistos.has(claveLote)) {
+      if (completa) { items.push({ ...base, estado: 'completa', mensajes: ['El lote ya estaba cargado: no se duplica.', ...base.mensajes] }); continue; }
       items.push({ ...base, estado: 'duplicado', mensajes: [`${existente && !nuevos.has(clave) ? 'Este lote ya está en el inventario' : 'Este lote está repetido en el archivo'} (lote "${d.lote || 'sin código'}", vence ${d.vence || 'sin fecha'}): se omite. Si es una entrada nueva, ponle otro código de lote.`, ...base.mensajes] });
       continue;
     } else vistos.add(claveLote);
@@ -147,6 +153,6 @@ export function planificar(filas, productos, { fecha1904 = false, nombresFotos =
     else { nuevos.set(clave, { datos: d, fila }); items.push({ ...base, estado: 'nuevo_producto' }); }
   }
   const cuenta = e => items.filter(i => i.estado === e).length;
-  return { items, resumen: { nuevosProductos: cuenta('nuevo_producto'), nuevosLotes: cuenta('nuevo_lote'), duplicados: cuenta('duplicado'), errores: cuenta('error'), ejemplos: cuenta('ejemplo'),
+  return { items, resumen: { nuevosProductos: cuenta('nuevo_producto'), nuevosLotes: cuenta('nuevo_lote'), duplicados: cuenta('duplicado'), errores: cuenta('error'), ejemplos: cuenta('ejemplo'), completados: cuenta('completa'),
     unidades: items.filter(i => ['nuevo_producto', 'nuevo_lote'].includes(i.estado)).reduce((s, i) => s + i.datos.cantidad, 0) } };
 }
