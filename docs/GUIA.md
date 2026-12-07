@@ -135,7 +135,7 @@ La primera persona creada en Supabase es la **administradora**. Solo ella ve a t
 
 - **Inventario → Cargar en bloque (plantilla)** → *Descargar plantilla*. Una fila por producto y lote. La foto se puede pegar sobre la celda de la columna Foto, o escribir el nombre del archivo y luego tocar **Elegir fotos**.
 - Al cargar el archivo, la app muestra cada fila como *Producto nuevo*, *Lote nuevo*, *Omitido: ya existe* o *Con error*, y solo guarda cuando usted confirma. Cargar el mismo archivo dos veces no duplica nada.
-- **Auditoría**: elija el nivel AQL, la app toma la muestra al azar, se cuenta lo físico (sin ver la cifra del sistema) y se califica. Si hay diferencias, la administradora o la socia deciden si se ajusta el inventario. Todo queda en el historial.
+- **Auditoría**: elija qué parte del inventario auditar (todo, varias categorías o una sola; la muestra se calcula sobre esa parte), el nivel AQL, la app toma la muestra al azar, se cuenta lo físico (sin ver la cifra del sistema) y se califica. Si hay diferencias, la administradora o la socia deciden si se ajusta el inventario. Todo queda en el historial. La administradora y la socia pueden dejar **comentarios** en cada auditoría; la persona de inventario los ve pero no los modifica.
 
 ## Actualizar la app en el futuro
 
