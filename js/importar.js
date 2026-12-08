@@ -10,6 +10,13 @@ export const COLUMNAS = [
   { k: 'lote', t: 'Lote', ancho: 12 },
   { k: 'vence', t: 'Fecha de vencimiento', ancho: 16 },
   { k: 'cantidad', t: 'Cantidad *', ancho: 11 },
+  { k: 'talla', t: 'Talla', ancho: 9 },
+  { k: 'condicion', t: 'Condición (nuevo o usado)', ancho: 14 },
+  { k: 'propietario', t: 'Propietario (nombre en Personas)', ancho: 22 },
+  { k: 'modalidad', t: 'Modalidad (comisión o compra)', ancho: 16 },
+  { k: 'comisionPct', t: 'Comisión %', ancho: 11 },
+  { k: 'moneda', t: 'Moneda del costo (COP o USD)', ancho: 14 },
+  { k: 'trm', t: 'TRM', ancho: 10 },
   { k: 'foto', t: 'Foto (pegar imagen o nombre del archivo)', ancho: 26 },
 ];
 
@@ -19,7 +26,8 @@ export const normal = s => sinTildes(s).toLowerCase().replace(/\s+/g, ' ').trim(
 /** Ubica cada columna por su título (tolerante a tildes, mayúsculas y asteriscos). */
 export function mapearEncabezados(fila) {
   const pistas = { nombre: ['nombre', 'producto'], referencia: ['referencia', 'ref'], codigoBarras: ['codigo de barras', 'codigo', 'barras', 'ean'], categoria: ['categoria'],
-    costo: ['costo'], precio: ['precio'], lote: ['lote'], vence: ['vencimiento', 'vence'], cantidad: ['cantidad', 'unidades'], foto: ['foto', 'imagen'] };
+    costo: ['costo'], precio: ['precio'], lote: ['lote'], vence: ['vencimiento', 'vence'], cantidad: ['cantidad', 'unidades'], foto: ['foto', 'imagen'],
+    talla: ['talla'], condicion: ['condicion', 'estado'], propietario: ['propietario', 'dueno'], modalidad: ['modalidad'], comisionPct: ['comision'], moneda: ['moneda'], trm: ['trm', 'tasa de cambio'] };
   const map = {};
   fila.forEach((v, i) => {
     const t = normal(v).replace(/\*/g, '').trim(); if (!t) return;
@@ -77,7 +85,7 @@ const esEjemplo = n => /^ejemplo\b/i.test(String(n || '').trim());
  * Devuelve { items: [{ fila, estado, mensajes[], producto, lote, claveProducto, ... }], resumen }
  * estado: 'nuevo_producto' | 'nuevo_lote' | 'completa' (solo completa costo/precio vacíos) | 'duplicado' | 'error' | 'ejemplo'
  */
-export function planificar(filas, productos, { fecha1904 = false, nombresFotos = new Set() } = {}) {
+export function planificar(filas, productos, { fecha1904 = false, nombresFotos = new Set(), personas = [], comisionDefecto = 30 } = {}) {
   const vivos = productos.filter(p => !p.deleted);
   const porCodigo = new Map(), porRef = new Map(), porNombre = new Map();
   for (const p of vivos) {
@@ -98,8 +106,19 @@ export function planificar(filas, productos, { fecha1904 = false, nombresFotos =
     const d = {
       nombre, referencia: String(v.referencia ?? '').trim(), codigoBarras: cb.valor, categoria: String(v.categoria ?? '').trim(),
       costo: numero(v.costo), precio: numero(v.precio), lote: String(v.lote ?? '').trim(), vence: fecha(v.vence, fecha1904), cantidad: numero(v.cantidad),
-      foto: String(v.foto ?? '').trim(),
+      foto: String(v.foto ?? '').trim(), talla: String(v.talla ?? '').trim(),
     };
+    // clasificación
+    const cond = normal(v.condicion), mod = normal(v.modalidad), mon = normal(v.moneda), propTxt = String(v.propietario ?? '').trim();
+    d.condicion = !cond ? 'nuevo' : cond.startsWith('usad') ? 'usado' : cond.startsWith('nuev') ? 'nuevo' : null;
+    d.propietarioId = '';
+    if (propTxt) { const per = personas.find(x => normal(x.nombre) === normal(propTxt)); d.propietarioId = per ? per.id : null; }
+    d.modalidad = !d.propietarioId ? 'propio' : !mod || mod.startsWith('comis') ? 'comision' : mod.startsWith('compra') ? 'compra' : null;
+    d.comisionPct = d.modalidad === 'comision' ? (numero(v.comisionPct) ?? comisionDefecto) : 0;
+    d.moneda = !mon || mon === 'cop' || mon.startsWith('peso') ? 'COP' : mon === 'usd' || mon.startsWith('dolar') || mon === 'us$' ? 'USD' : null;
+    d.trm = numero(v.trm);
+    if (d.moneda === 'USD' && d.costo !== null && d.modalidad !== 'comision') { d.costoUSD = d.costo; d.costo = d.trm > 0 ? Math.round(d.costo * d.trm) : NaN; }
+    if (d.modalidad === 'comision') d.costo = null;
     const err = [];
     if (!d.nombre) err.push('Falta el nombre del producto.');
     if (cb.error) err.push(cb.error);
@@ -108,6 +127,12 @@ export function planificar(filas, productos, { fecha1904 = false, nombresFotos =
     if (Number.isNaN(d.costo) || d.costo < 0) err.push(`Costo no válido: "${v.costo}".`);
     if (Number.isNaN(d.precio) || d.precio < 0) err.push(`Precio no válido: "${v.precio}".`);
     if (d.vence === null) err.push(`Fecha de vencimiento no válida: "${v.vence}". Usa DD/MM/AAAA.`);
+    if (d.condicion === null) err.push(`Condición no válida: "${v.condicion}". Escribe nuevo o usado.`);
+    if (d.propietarioId === null) err.push(`El propietario "${propTxt}" no está en Personas. Créalo primero con ese mismo nombre.`);
+    if (d.modalidad === null) err.push(`Modalidad no válida: "${v.modalidad}". Escribe comisión o compra.`);
+    if (d.moneda === null) err.push(`Moneda no válida: "${v.moneda}". Escribe COP o USD.`);
+    if (d.moneda === 'USD' && d.costoUSD != null && !(d.trm > 0)) err.push('El costo está en dólares: escribe la TRM del día de ingreso.');
+    if (d.modalidad === 'comision' && !(d.comisionPct >= 0 && d.comisionPct <= 100)) err.push('La comisión debe estar entre 0 y 100.');
     if (err.length) { items.push({ ...it, estado: 'error', nombre: d.nombre || '(sin nombre)', datos: d, mensajes: err }); continue; }
 
     // ¿qué producto es? código de barras → referencia → nombre
@@ -122,8 +147,8 @@ export function planificar(filas, productos, { fecha1904 = false, nombresFotos =
     // dentro del archivo: unir filas del mismo producto nuevo aunque una tenga código y otra no
     if (!existente) for (const [k, n] of nuevos) if ((d.codigoBarras && n.datos.codigoBarras === d.codigoBarras) || (d.referencia && normal(n.datos.referencia) === normal(d.referencia)) || normal(n.datos.nombre) === normal(d.nombre)) { clave = k; break; }
 
-    const claveLote = normal(d.lote) + '|' + (d.vence || '');
-    const vistos = lotesVistos.get(clave) || new Set((existente?.lotes || []).filter(l => !l.deleted).map(l => normal(l.lote) + '|' + (l.vence || '')));
+    const claveLote = normal(d.lote) + '|' + (d.vence || '') + '|' + normal(d.talla);
+    const vistos = lotesVistos.get(clave) || new Set((existente?.lotes || []).filter(l => !l.deleted).map(l => normal(l.lote) + '|' + (l.vence || '') + '|' + normal(l.talla)));
     lotesVistos.set(clave, vistos);
     const base = { ...it, nombre: d.nombre, datos: d, claveProducto: clave, productoId: existente?.id || null };
     if (existente) {

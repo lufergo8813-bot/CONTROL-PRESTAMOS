@@ -82,3 +82,11 @@ Redondeo: a los decimales configurados (COP: 0).
 - **Consignación**: cuenta lo que el consignatario pagó como vendido (movimientos de pago con detalle de productos), en la fecha de ese pago, al precio pactado.
 - Ganancia en productos = valor vendido − unidades × costo. Lo vendido sin costo registrado se muestra aparte y no entra en la ganancia ni en el margen.
 - "Cómo está hoy" no depende del periodo: por cobrar y vencido de ventas y consignaciones, y mercancía aún en poder de consignatarios (a precio y a costo). "Recaudado" sí es del periodo: pagos recibidos (incluida la cuota inicial).
+
+## 15. Comisión, propietarios, dólares y tallas
+- **Costo en dólares**: costo en pesos = costo USD × TRM del día de ingreso (fija; no cambia con el dólar). La TRM sugerida es la oficial publicada en datos.gov.co (Superintendencia Financiera).
+- **Por comisión**: el artículo no es inventario propio. Tu ganancia = precio cobrado × comisión %. Al propietario le corresponde precio cobrado × (1 − comisión %). No cuenta en el valor de bodega a costo.
+- **Cuándo se le debe al propietario**: venta directa → su parte × (lo cobrado al cliente ÷ total neto de la venta), así en ventas a cuotas se le debe a medida que el cliente paga; consignación → cuando el consignatario paga lo vendido. Devoluciones no generan deuda.
+- Le debes = lo que le corresponde por lo cobrado − pagos registrados. "Le deberás" = su parte de lo que aún falta cobrar.
+- **Tallas**: cada lote lleva su talla; al vender se elige la talla y se toman primero los lotes que vencen antes dentro de esa talla.
+- En cada venta o entrega se copia la clasificación del artículo (propietario, modalidad, comisión, talla), para que cambios posteriores no alteren lo ya vendido.

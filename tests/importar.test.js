@@ -58,4 +58,21 @@ t('completa costo y precio vacíos sin duplicar lotes', () => {
   assert.ok(items[0].mensajes.some(m => m.includes('se conserva el precio')));
   assert.equal(items[1].estado, 'duplicado'); assert.equal(resumen.completados, 1);
 });
+t('usados, propietario, comisión, dólares y tallas', () => {
+  const personas = [{ id: 'P1', nombre: 'Laura Díaz' }];
+  const { items } = M.planificar([
+    F(2, { nombre: 'Chaqueta jean', talla: 'M', cantidad: 1, precio: 120000, condicion: 'Usado', propietario: 'laura diaz', modalidad: 'Comisión', comisionPct: 35 }),
+    F(3, { nombre: 'Chaqueta jean', talla: 'L', cantidad: 1, precio: 120000, condicion: 'usado', propietario: 'Laura Díaz' }),
+    F(4, { nombre: 'Bolso', cantidad: 1, precio: 300000, costo: 50, moneda: 'USD', trm: 4000, condicion: 'usado', propietario: 'Laura Díaz', modalidad: 'compra' }),
+    F(5, { nombre: 'Gorra', cantidad: 1, costo: 10, moneda: 'USD' }),
+    F(6, { nombre: 'Zapatos', cantidad: 1, propietario: 'Nadie' }),
+    F(7, { nombre: 'Chaqueta jean', talla: 'M', cantidad: 1, condicion: 'usado', propietario: 'Laura Díaz' }),
+  ], [], { personas, comisionDefecto: 30 });
+  const e = Object.fromEntries(items.map(i => [i.fila, i]));
+  assert.equal(e[2].estado, 'nuevo_producto'); assert.equal(e[2].datos.propietarioId, 'P1'); assert.equal(e[2].datos.modalidad, 'comision'); assert.equal(e[2].datos.comisionPct, 35); assert.equal(e[2].datos.costo, null);
+  assert.equal(e[3].estado, 'nuevo_lote'); assert.equal(e[3].datos.comisionPct, 30); assert.equal(e[3].datos.talla, 'L');
+  assert.equal(e[4].datos.costo, 200000); assert.equal(e[4].datos.costoUSD, 50); assert.equal(e[4].datos.modalidad, 'compra');
+  assert.equal(e[5].estado, 'error'); assert.equal(e[6].estado, 'error');
+  assert.equal(e[7].estado, 'duplicado');
+});
 console.log(`\n${ok} pruebas correctas`);

@@ -41,9 +41,10 @@ export async function excelInventario({ conFotos = false, diasAlerta = 30 } = {}
   const cols = [
     ...(conFotos ? [{ header: 'Foto', key: 'foto', width: 11 }] : []),
     { header: 'Producto', key: 'nombre', width: 30 }, { header: 'Referencia', key: 'ref', width: 14 }, { header: 'Código de barras', key: 'barras', width: 17 },
-    { header: 'Categoría', key: 'cat', width: 14 }, { header: 'Lote', key: 'lote', width: 10 }, { header: 'Vence', key: 'vence', width: 12 }, { header: 'Días para vencer', key: 'dias', width: 10 },
+    { header: 'Categoría', key: 'cat', width: 14 }, { header: 'Condición', key: 'cond', width: 10 }, { header: 'Propietario', key: 'prop', width: 20 }, { header: 'Modalidad', key: 'mod', width: 14 },
+    { header: 'Talla', key: 'talla', width: 8 }, { header: 'Lote', key: 'lote', width: 10 }, { header: 'Vence', key: 'vence', width: 12 }, { header: 'Días para vencer', key: 'dias', width: 10 },
     { header: 'Ingresado', key: 'ing', width: 10 }, { header: 'En bodega', key: 'disp', width: 10 }, { header: 'En consignación', key: 'cons', width: 13 }, { header: 'Vendido', key: 'ven', width: 9 },
-    { header: 'Costo unit.', key: 'costo', width: 12 }, { header: 'Precio unit.', key: 'precio', width: 12 },
+    { header: 'Costo unit.', key: 'costo', width: 12 }, { header: 'Costo USD', key: 'usd', width: 10 }, { header: 'TRM', key: 'trm', width: 10 }, { header: 'Precio unit.', key: 'precio', width: 12 },
     { header: 'Valor bodega (costo)', key: 'vb', width: 15 }, { header: 'Valor en consignación (precio)', key: 'vc', width: 17 },
   ];
   ws.columns = cols.map(c => ({ key: c.key, width: c.width }));
@@ -59,7 +60,8 @@ export async function excelInventario({ conFotos = false, diasAlerta = 30 } = {}
     for (const l of lista) {
       const dias = I.diasPara(l.vence, hoy);
       const r = ws.getRow(fila);
-      r.values = { nombre: p.nombre, ref: p.referencia || '', barras: p.codigoBarras || '', cat: p.categoria || '', lote: l.lote || '', vence: l.vence ? new Date(l.vence + 'T00:00:00') : '', dias: dias ?? '',
+      r.values = { nombre: p.nombre, ref: p.referencia || '', barras: p.codigoBarras || '', cat: p.categoria || '', cond: I.CONDICIONES[p.condicion || 'nuevo'], prop: p.propietarioId ? persona(p.propietarioId).nombre : '',
+        mod: p.propietarioId ? `${I.MODALIDADES[p.modalidad] || ''}${I.esComision(p) ? ` ${Number(p.comisionPct || 0)}%` : ''}` : '', talla: l.talla || '', usd: p.costoMoneda === 'USD' ? Number(p.costoUSD || 0) : '', trm: p.costoMoneda === 'USD' ? Number(p.trm || 0) : '', lote: l.lote || '', vence: l.vence ? new Date(l.vence + 'T00:00:00') : '', dias: dias ?? '',
         ing: l.ingresado, disp: l.disponible, cons: l.enConsignacion, ven: l.vendido + (l.vendidoDirecto || 0), costo: Number(p.costo || 0), precio: Number(p.precio || 0),
         vb: { formula: `${col(ws, 'disp')}${fila}*${col(ws, 'costo')}${fila}` }, vc: { formula: `${col(ws, 'cons')}${fila}*${col(ws, 'precio')}${fila}` } };
       ['costo', 'precio', 'vb', 'vc'].forEach(k => (r.getCell(k).numFmt = fmtMoneda));

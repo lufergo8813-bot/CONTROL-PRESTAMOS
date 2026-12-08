@@ -41,6 +41,11 @@
 - El rol Inventario también lee las ventas directas (sin datos de las personas) para calcular existencias; requiere ejecutar de nuevo `schema.sql` (versión 5).
 - Cuentas: las listas muestran nombre, entidad y número. Pagaré: se puede volver a generar con los datos actuales; si ya estaba firmado, el anterior queda "reemplazado" (no se borra) y el nuevo debe firmarse.
 
+## Usados y propietarios (versión 2.7)
+- Confirmado: propietario = persona registrada; comisión pagada al propietario cuando el cliente paga (proporcional en cuotas); TRM del día de ingreso; varias tallas por producto (talla por lote).
+- Los pagos a propietarios se guardan en la colección `pagos_propietarios` (solo administradora y socia; requiere schema.sql versión 6).
+- El rol Inventario puede registrar artículos con propietario existente pero no ve los nombres ni crea personas.
+
 ## Decisiones técnicas
 | Tema | Decisión | Alternativa |
 |---|---|---|

@@ -7,7 +7,9 @@ import { escanear } from './escaner.js';
 import { dialogoCarga } from './plantilla-ui.js';
 import { excelInventario, descargar, infoInventario, MIME_XLSX } from './excel.js';
 import { enviarCorreo, plantilla } from './email.js';
-import { $app, esc, q, qa, aj, money, F, Fc, num, toast, modal, confirmar, conBoton, vacio, render, persona } from './comun.js';
+import { $app, esc, q, qa, aj, money, F, Fc, num, toast, modal, confirmar, conBoton, vacio, render, persona, opciones } from './comun.js';
+import { editarPersona } from './editores.js';
+import { trmDe } from './trm.js';
 
 export const diasAlerta = () => Number(aj().diasAlertaVencimiento || 30);
 const miniHTML = (fotoId, clase = 'mini-foto') => `<span class="${clase}">${fotoId ? `<img data-foto="${esc(fotoId)}" alt="" hidden>` : ''}<span class="sin-foto">${icon('caja')}</span></span>`;
@@ -19,7 +21,18 @@ export const chipVence = (vence, dias) => {
 };
 const categorias = () => [...new Set(S.listar('productos').map(p => p.categoria).filter(Boolean))].sort();
 
-let filtroInv = { texto: '', categoria: '', soloAlerta: false };
+let filtroInv = { texto: '', categoria: '', soloAlerta: false, clase: '' };
+const FILTROS_CLASE = { usado: 'Usados', comision: 'De propietarios', nuevo: 'Nuevos' };
+const pasaClase = p => !filtroInv.clase || (filtroInv.clase === 'comision' ? I.esComision(p) : (p.condicion || 'nuevo') === filtroInv.clase);
+/** Chips de clasificación y tallas de un producto. */
+export function chipsClase(p, x) {
+  const c = [];
+  if (p.condicion === 'usado') c.push('<span class="chip t-durazno">Usado</span>');
+  if (p.propietarioId) c.push(`<span class="chip t-lav">${I.esComision(p) ? `Comisión ${Number(p.comisionPct || 0)}%` : 'Comprado'} · ${esc(persona(p.propietarioId).nombre)}</span>`);
+  if (p.costoMoneda === 'USD' && p.costoUSD) c.push(`<span class="chip gris">US$ ${esc(p.costoUSD)}</span>`);
+  if (p.porTalla && x) { const t = I.tallasDisponibles(x).filter(y => y.disponible > 0); if (t.length) c.push(`<span class="tallas">${t.map(y => `<span>${esc(y.talla)}: ${y.disponible}</span>`).join('')}</span>`); }
+  return c.join(' ');
+}
 export function vistaInventario() {
   const pintar = () => {
     const info = infoInventario(), dias = diasAlerta();
@@ -29,6 +42,7 @@ export function vistaInventario() {
       .filter(x => !filtroInv.categoria || x.producto.categoria === filtroInv.categoria)
       .filter(x => !t || [x.producto.nombre, x.producto.referencia, x.producto.codigoBarras, x.producto.categoria].join(' ').toLowerCase().includes(t))
       .filter(x => !filtroInv.soloAlerta || pv.some(v => v.producto.id === x.producto.id))
+      .filter(x => pasaClase(x.producto))
       .sort((a, b) => a.producto.nombre.localeCompare(b.producto.nombre));
     const tot = Object.values(info).reduce((s, x) => ({ cons: s.cons + x.enConsignacion * Number(x.producto.precio || 0) }), { cons: 0 });
     const vb = I.valorBodega(info);
@@ -42,12 +56,14 @@ export function vistaInventario() {
         <button class="tile t-rosa tile-btn" id="verAlertas"><div class="et">${icon('alerta')}Vencen en ${dias} días</div><div class="val">${pv.length} lote(s)</div></button>
       </div>
       ${vb.sinCosto || vb.sinPrecio ? `<div class="alerta">El valor de la bodega está incompleto: ${vb.sinCosto} producto(s) con existencias no tienen costo${vb.sinPrecio ? ` y ${vb.sinPrecio} no tienen precio de venta` : ''}. <button class="btn sm pri" id="completarValores" style="margin-top:8px">${icon('editar')}Completar costos y precios</button></div>` : ''}
+      ${vb.comisionUnidades ? `<p class="hint">Además hay ${vb.comisionUnidades} und. de propietarios por comisión (${money(vb.comisionPrecio)} a precio de venta, incluidas arriba). No son tu inversión: no cuentan en el valor a costo.</p>` : ''}
+      ${S.rol() === 'inventario' ? '' : `<div class="acciones"><button class="btn pri" id="recibir">${icon('mas')}Recibir de un propietario</button><a class="btn" href="#/propietarios">${icon('personas')}Propietarios</a></div>`}
       <div class="acciones"><button class="btn" id="excel">${icon('respaldo')}Excel del inventario</button><button class="btn" id="carga">${icon('mas')}Cargar en bloque (plantilla)</button><a class="btn" href="#/auditoria">${icon('check')}Auditoría</a></div>
       <div class="fila-campo" style="margin-top:6px"><div class="buscar">${icon('buscar')}<input id="bInv" type="search" placeholder="Buscar por nombre, referencia o código" value="${esc(filtroInv.texto)}"></div><button class="btn" id="scanBuscar" aria-label="Escanear">${icon('barras')}</button></div>
-      <div class="filtros"><button data-cat="" class="${!filtroInv.categoria && !filtroInv.soloAlerta ? 'on' : ''}">Todos</button>${filtroInv.soloAlerta ? '<button class="on" data-alerta>Por vencer ✕</button>' : ''}${categorias().map(c => `<button data-cat="${esc(c)}" class="${filtroInv.categoria === c ? 'on' : ''}">${esc(c)}</button>`).join('')}</div>
-      ${lista.length ? `<div class="lista">${lista.map(({ producto: p, disponible, enConsignacion, proximoVence }) => `<button class="fila fila-btn" data-prod="${p.id}">${miniHTML(p.fotoId)}
-          <div class="cuerpo"><div class="t1">${esc(p.nombre)}</div><div class="t2">${esc([p.referencia, p.categoria].filter(Boolean).join(' · '))} ${chipVence(proximoVence, dias)}</div></div>
-          <div class="lado">${disponible} und.<small>${enConsignacion ? enConsignacion + ' en consignación' : money(p.precio)}</small></div></button>`).join('')}</div>`
+      <div class="filtros"><button data-cat="" class="${!filtroInv.categoria && !filtroInv.soloAlerta && !filtroInv.clase ? 'on' : ''}">Todos</button>${Object.entries(FILTROS_CLASE).map(([k, v]) => `<button data-clase="${k}" class="${filtroInv.clase === k ? 'on' : ''}">${v}</button>`).join('')}${filtroInv.soloAlerta ? '<button class="on" data-alerta>Por vencer ✕</button>' : ''}${categorias().map(c => `<button data-cat="${esc(c)}" class="${filtroInv.categoria === c ? 'on' : ''}">${esc(c)}</button>`).join('')}</div>
+      ${lista.length ? `<div class="lista">${lista.map(x => { const { producto: p, disponible, enConsignacion, proximoVence } = x; return `<button class="fila fila-btn" data-prod="${p.id}">${miniHTML(p.fotoId)}
+          <div class="cuerpo"><div class="t1">${esc(p.nombre)}</div><div class="t2">${esc([p.referencia, p.categoria].filter(Boolean).join(' · '))} ${chipVence(proximoVence, dias)} ${chipsClase(p, x)}</div></div>
+          <div class="lado">${disponible} und.<small>${enConsignacion ? enConsignacion + ' en consignación' : money(p.precio)}</small></div></button>`; }).join('')}</div>`
         : `<div class="panel">${vacio('billetera', S.listar('productos').length ? 'No hay productos con este filtro.' : 'Registra tus productos con foto, precio y lotes. Luego los eliges al entregar mercancía en consignación.', `<button class="btn pri" id="nuevoProd2">${icon('mas')}Agregar producto</button>`)}</div>`}`;
     pintarMinis($app);
     q('#nuevoProd').onclick = () => editarProducto(null, pintar);
@@ -59,7 +75,9 @@ export function vistaInventario() {
       if (p) editarProducto(p, pintar);
       else if (await confirmar(`No hay ningún producto con el código ${c}. ¿Crear uno nuevo con ese código?`, 'Crear producto')) editarProducto({ codigoBarras: c }, pintar);
     };
-    qa('[data-cat]').forEach(b => (b.onclick = () => { filtroInv.categoria = b.dataset.cat; filtroInv.soloAlerta = false; pintar(); }));
+    qa('[data-cat]').forEach(b => (b.onclick = () => { filtroInv.categoria = b.dataset.cat; filtroInv.soloAlerta = false; if (!b.dataset.cat) filtroInv.clase = ''; pintar(); }));
+    qa('[data-clase]').forEach(b => (b.onclick = () => { filtroInv.clase = filtroInv.clase === b.dataset.clase ? '' : b.dataset.clase; pintar(); }));
+    q('#recibir')?.addEventListener('click', () => recibirDePropietario(null, pintar));
     q('[data-alerta]')?.addEventListener('click', () => { filtroInv.soloAlerta = false; pintar(); });
     q('#verAlertas').onclick = () => verPorVencer();
     q('#completarValores')?.addEventListener('click', () => completarValores(pintar));
@@ -107,7 +125,8 @@ function dialogoExcel() {
 
 /** Ficha de producto: foto, datos, precios y lotes. */
 export function editarProducto(prod, despues) {
-  const p = prod?.id ? structuredClone(prod) : { nombre: '', referencia: '', codigoBarras: '', categoria: '', costo: '', precio: '', lotes: [], ...(prod || {}) };
+  const p = prod?.id ? structuredClone(prod) : { nombre: '', referencia: '', codigoBarras: '', categoria: '', costo: '', precio: '', lotes: [], condicion: 'nuevo', propietarioId: '', modalidad: 'propio', comisionPct: aj().comisionDefecto ?? 30, costoMoneda: 'COP', ...(prod || {}) };
+  p.condicion = p.condicion || 'nuevo'; p.modalidad = p.modalidad || 'propio'; p.costoMoneda = p.costoMoneda || 'COP';
   p.lotes = (p.lotes || []).map(l => ({ ...l }));
   if (!p.id && !p.lotes.length) p.lotes.push({ id: I.uidLote(), lote: '', vence: '', cantidad: '', ingreso: new Date().toISOString().slice(0, 10) });
   let fotoNueva = null, quitarFoto = false;
@@ -120,9 +139,20 @@ export function editarProducto(prod, despues) {
     <div class="f2"><div><label for="prRef">Referencia</label><input id="prRef" name="referencia" value="${esc(p.referencia)}"></div>
       <div><label for="prCat">Categoría</label><input id="prCat" name="categoria" list="cats" value="${esc(p.categoria)}" placeholder="Ej.: Perfumes"><datalist id="cats">${categorias().map(c => `<option value="${esc(c)}">`).join('')}</datalist></div></div>
     <label for="prBar">Código de barras</label><div class="fila-campo"><input id="prBar" name="codigoBarras" inputmode="numeric" value="${esc(p.codigoBarras)}"><button type="button" class="btn sm" id="prScan">${icon('barras')}Escanear</button></div>
-    <div class="f2"><div><label for="prCosto">Costo unitario <span class="muted">(lo que te costó)</span></label><input id="prCosto" name="costo" type="number" inputmode="decimal" min="0" step="any" value="${esc(p.costo)}"></div>
-      <div><label for="prPrecio">Precio de venta</label><input id="prPrecio" name="precio" type="number" inputmode="decimal" min="0" step="any" value="${esc(p.precio)}"></div></div>
+    <h3 style="margin:16px 0 4px">Clasificación</h3>
+    <div class="chips-sel">${Object.entries(I.CONDICIONES).map(([k, v]) => `<label><input type="radio" name="condicion" value="${k}" ${p.condicion === k ? 'checked' : ''}>${v}</label>`).join('')}</div>
+    <label for="prProp">Propietario <span class="muted">(déjalo libre si es tuyo)</span></label>
+    <div class="fila-campo"><select id="prProp" name="propietarioId"><option value="">Libre: es mío</option>${p.propietarioId && !S.obtener('personas', p.propietarioId) ? `<option value="${esc(p.propietarioId)}" selected>Propietario asignado</option>` : ''}${S.listar('personas').sort((a, b) => a.nombre.localeCompare(b.nombre)).map(x => `<option value="${x.id}" ${x.id === p.propietarioId ? 'selected' : ''}>${esc(x.nombre)}</option>`).join('')}</select>${S.rol() === 'inventario' ? '' : `<button type="button" class="btn sm" id="prNuevaPers">${icon('mas')}Nueva</button>`}</div>
+    <div id="prModWrap"><label>¿Cómo lo vas a vender?</label>
+      <div class="opciones compacta">${[['comision', 'Por comisión', 'Sigue siendo del propietario; le pagas cuando se venda y te quedas con tu comisión.'], ['compra', 'Compra directa', 'Se lo compraste para revenderlo; ahora es tuyo.']].map(([k, t, d]) => `<label class="opcion"><input type="radio" name="modalidad" value="${k}" ${p.modalidad === k ? 'checked' : ''}><span><b>${t}</b><small>${d}</small></span></label>`).join('')}</div>
+      <div id="prComWrap"><label for="prCom">Tu comisión (%)</label><input id="prCom" name="comisionPct" type="number" inputmode="decimal" min="0" max="100" step="any" value="${esc(p.comisionPct ?? 30)}"></div></div>
+    <div id="prCostoWrap"><div class="f2"><div><label for="prMon">Costo en</label><select id="prMon" name="costoMoneda">${opciones({ COP: 'Pesos (COP)', USD: 'Dólares (USD)' }, p.costoMoneda)}</select></div>
+      <div id="prCopWrap"><label for="prCosto">Costo unitario <span class="muted">(lo que te costó)</span></label><input id="prCosto" name="costo" type="number" inputmode="decimal" min="0" step="any" value="${esc(p.costoMoneda === 'USD' ? '' : p.costo)}"></div>
+      <div id="prUsdWrap"><label for="prUsd">Costo unitario en USD</label><input id="prUsd" name="costoUSD" type="number" inputmode="decimal" min="0" step="any" value="${esc(p.costoUSD ?? '')}"></div></div>
+      <div id="prTrmWrap"><label for="prTrm">TRM del día de ingreso</label><div class="fila-campo"><input id="prTrm" name="trm" type="number" inputmode="decimal" min="0" step="any" value="${esc(p.trm ?? '')}" placeholder="Ej.: 3.950"><button type="button" class="btn sm" id="prTrmHoy">${icon('dinero')}Traer TRM</button></div><div class="hint" id="prPesos"></div></div></div>
+    <label for="prPrecio">Precio de venta</label><input id="prPrecio" name="precio" type="number" inputmode="decimal" min="0" step="any" value="${esc(p.precio)}">
     <div class="hint" id="prMargen"></div>
+    <label class="check"><input type="checkbox" name="porTalla" id="prTalla" ${p.porTalla ? 'checked' : ''}> Se vende por tallas <span class="muted">(cada lote o entrada lleva su talla)</span></label>
     <h3 style="margin:16px 0 4px">Lotes y existencias</h3><p class="hint" style="margin-top:0">Registra cada entrada de mercancía como un lote, con su fecha de vencimiento si la tiene.</p>
     <div id="lotes"></div>
     <button type="button" class="btn sm" id="addLote">${icon('mas')}Agregar lote / entrada</button>
@@ -131,25 +161,45 @@ export function editarProducto(prod, despues) {
     const f = q('#fprod', box);
     pintarMinis(box);
     const pintarLotes = () => {
-      q('#lotes', box).innerHTML = `<div class="lote-head"><span>Lote</span><span>Vence</span><span>Cantidad</span><span>En bodega</span><span></span></div>` + p.lotes.map((l, i) => {
-        const e = estLote(l.id), usado = e ? e.entregado - e.devuelto : 0;
-        return `<div class="lote-row"><input data-l="${i}" data-k="lote" value="${esc(l.lote)}" placeholder="N° lote" aria-label="Lote"><input type="date" data-l="${i}" data-k="vence" value="${esc(l.vence)}" aria-label="Vence">
+      const ct = p.porTalla ? ' con-talla' : '';
+      q('#lotes', box).innerHTML = `<div class="lote-head${ct}">${p.porTalla ? '<span>Talla</span>' : ''}<span>Lote</span><span>Vence</span><span>Cantidad</span><span>En bodega</span><span></span></div>` + p.lotes.map((l, i) => {
+        const e = estLote(l.id), usado = e ? e.entregado - e.devuelto + (e.vendidoDirecto || 0) : 0;
+        return `<div class="lote-row${ct}">${p.porTalla ? `<input data-l="${i}" data-k="talla" value="${esc(l.talla || '')}" placeholder="Talla" list="tallasLista" aria-label="Talla">` : ''}<input data-l="${i}" data-k="lote" value="${esc(l.lote)}" placeholder="N° lote" aria-label="Lote"><input type="date" data-l="${i}" data-k="vence" value="${esc(l.vence)}" aria-label="Vence">
           <input type="number" min="${usado}" step="any" inputmode="decimal" data-l="${i}" data-k="cantidad" value="${esc(l.cantidad)}" aria-label="Cantidad ingresada"><span class="num">${e ? e.disponible : num(l.cantidad)}</span>
           <button type="button" class="btn sm dan" data-ldel="${i}" aria-label="Quitar lote" ${usado > 0 ? 'disabled title="Tiene unidades entregadas"' : ''}>${icon('borrar')}</button></div>`;
       }).join('');
     };
+    const val = n => f.querySelector(`[name=${n}]:checked`)?.value;
     const margen = () => {
-      const c = num(f.costo.value), pr = num(f.precio.value);
-      q('#prMargen', box).textContent = c && pr ? `Ganancia por unidad: ${money(pr - c)} (${(((pr - c) / pr) * 100).toFixed(1)}% del precio).` : '';
+      const prop = f.propietarioId.value, mod = prop ? (val('modalidad') || 'comision') : 'propio';
+      q('#prModWrap', box).hidden = !prop;
+      q('#prComWrap', box).hidden = mod !== 'comision';
+      q('#prCostoWrap', box).hidden = mod === 'comision';
+      const usd = f.costoMoneda.value === 'USD';
+      q('#prCopWrap', box).hidden = usd; q('#prUsdWrap', box).hidden = !usd; q('#prTrmWrap', box).hidden = !usd;
+      const c = mod === 'comision' ? null : usd ? I.costoEnPesos({ costoMoneda: 'USD', costoUSD: f.costoUSD.value, trm: f.trm.value }) : num(f.costo.value), pr = num(f.precio.value);
+      q('#prPesos', box).textContent = usd ? (c ? `Costo en pesos: ${money(c)} por unidad.` : 'Escribe el costo en dólares y la TRM.') : '';
+      if (mod === 'comision') { const pct = num(f.comisionPct.value); q('#prMargen', box).textContent = pr ? `Tu comisión por unidad: ${money(pr * pct / 100)}. Al propietario le corresponden ${money(pr * (1 - pct / 100))}.` : ''; }
+      else q('#prMargen', box).textContent = c && pr ? `Ganancia por unidad: ${money(pr - c)} (${(((pr - c) / pr) * 100).toFixed(1)}% del precio).` : '';
     };
+    box.insertAdjacentHTML('beforeend', `<datalist id="tallasLista">${['XS', 'S', 'M', 'L', 'XL', 'XXL', '6', '8', '10', '12', '14', '16', '35', '36', '37', '38', '39', '40', 'Única'].map(t => `<option value="${t}">`).join('')}</datalist>`);
     pintarLotes(); margen();
+    f.addEventListener('change', e => { if (e.target.name === 'porTalla') { p.porTalla = e.target.checked; pintarLotes(); } margen(); });
+    q('#prTrmHoy', box).onclick = ev => conBoton(ev.currentTarget, async () => {
+      const fecha = p.lotes.at(-1)?.ingreso || new Date().toISOString().slice(0, 10);
+      try { f.trm.value = await trmDe(fecha); margen(); toast(`TRM del ${F(fecha)}: ${money(f.trm.value)}`); } catch (e) { toast(e.message + '. Escríbela a mano.', true); }
+    });
+    if (q('#prNuevaPers', box)) q('#prNuevaPers', box).onclick = () => {
+      const valores = Object.fromEntries(new FormData(f));
+      editarPersona(null, n => editarProductoReabrir({ ...p, ...valores, porTalla: !!valores.porTalla, propietarioId: n.id, modalidad: valores.modalidad || 'comision' }, despues, fotoNueva));
+    };
     f.addEventListener('input', e => {
       const t = e.target;
       if (t.dataset.l !== undefined) {
         p.lotes[t.dataset.l][t.dataset.k] = t.value;
         if (t.dataset.k === 'cantidad') { const e = estLote(p.lotes[t.dataset.l].id); t.parentElement.querySelector('.num').textContent = Math.max(0, num(t.value) - (e ? e.entregado - e.devuelto : 0)); }
       }
-      if (t.name === 'costo' || t.name === 'precio') margen();
+      if (['costo', 'precio', 'costoUSD', 'trm', 'comisionPct'].includes(t.name)) margen();
     });
     q('#addLote', box).onclick = () => { p.lotes.push({ id: I.uidLote(), lote: '', vence: '', cantidad: '', ingreso: new Date().toISOString().slice(0, 10) }); pintarLotes(); };
     q('#lotes', box).onclick = e => { const b = e.target.closest('[data-ldel]'); if (b && !b.disabled) { p.lotes.splice(+b.dataset.ldel, 1); pintarLotes(); } };
@@ -179,12 +229,20 @@ export function editarProducto(prod, despues) {
       const d = Object.fromEntries(new FormData(f)); Object.keys(d).forEach(k => (d[k] = String(d[k]).trim()));
       if (!d.nombre) return toast('Escribe el nombre del producto', true);
       if (d.codigoBarras && S.listar('productos').some(x => x.codigoBarras === d.codigoBarras && x.id !== p.id)) return toast('Ya existe otro producto con ese código de barras', true);
-      const lotes = p.lotes.map(l => ({ ...l, lote: String(l.lote || '').trim(), cantidad: num(l.cantidad) })).filter(l => l.cantidad > 0 || estLote(l.id));
+      const lotes = p.lotes.map(l => ({ ...l, lote: String(l.lote || '').trim(), talla: p.porTalla ? String(l.talla || '').trim() : (l.talla || ''), cantidad: num(l.cantidad) })).filter(l => l.cantidad > 0 || estLote(l.id));
+      if (p.porTalla && lotes.some(l => !l.talla)) return toast('Escribe la talla de cada lote', true);
+      const prop = d.propietarioId || '', modalidad = prop ? (d.modalidad || 'comision') : 'propio';
+      if (modalidad === 'comision' && !(num(d.comisionPct) >= 0 && num(d.comisionPct) <= 100)) return toast('La comisión debe estar entre 0 y 100 %', true);
+      const usd = d.costoMoneda === 'USD' && modalidad !== 'comision';
+      if (usd && d.costoUSD !== '' && !(num(d.trm) > 0)) return toast('Escribe la TRM del día de ingreso (o toca "Traer TRM")', true);
+      const costo = modalidad === 'comision' ? '' : usd ? I.costoEnPesos({ costoMoneda: 'USD', costoUSD: num(d.costoUSD), trm: num(d.trm) }) : (d.costo === '' ? '' : num(d.costo));
+      const clasif = { condicion: d.condicion || 'nuevo', propietarioId: prop, modalidad, comisionPct: modalidad === 'comision' ? num(d.comisionPct) : 0,
+        costoMoneda: usd ? 'USD' : 'COP', costoUSD: usd && d.costoUSD !== '' ? num(d.costoUSD) : '', trm: usd && d.trm !== '' ? num(d.trm) : '', porTalla: !!p.porTalla };
       for (const l of lotes) { const e = estLote(l.id); if (e && l.cantidad < e.entregado - e.devuelto) return toast(`El lote ${l.lote || ''} no puede quedar con menos de ${e.entregado - e.devuelto} unidades (ya entregadas)`, true); }
       let fotoId = p.fotoId || null;
       if (fotoNueva) { if (fotoId) borrarFoto(fotoId).catch(() => {}); fotoId = fotoNueva; }
       if (quitarFoto && fotoId) { borrarFoto(fotoId).catch(() => {}); fotoId = null; }
-      const g = S.guardar('productos', { ...p, nombre: d.nombre, referencia: d.referencia, codigoBarras: d.codigoBarras, categoria: d.categoria, costo: d.costo === '' ? '' : num(d.costo), precio: num(d.precio), lotes, fotoId });
+      const g = S.guardar('productos', { ...p, ...clasif, nombre: d.nombre, referencia: d.referencia, codigoBarras: d.codigoBarras, categoria: d.categoria, costo, precio: num(d.precio), lotes, fotoId });
       cerrar(); toast('Producto guardado'); despues ? despues(g) : render();
     };
   });
@@ -206,9 +264,15 @@ export function elegirDelInventario({ excluirConsignacion = null, yaElegidos = [
   const pintar = box => {
     const t = texto.toLowerCase();
     const lista = Object.values(info).filter(x => !t || [x.producto.nombre, x.producto.referencia, x.producto.codigoBarras, x.producto.categoria].join(' ').toLowerCase().includes(t)).sort((a, b) => a.producto.nombre.localeCompare(b.producto.nombre));
-    q('#selLista', box).innerHTML = lista.length ? lista.map(({ producto: p, disponible, proximoVence }) => `<div class="fila sel-prod ${disponible <= 0 ? 'agotado' : ''}">${miniHTML(p.fotoId)}
-      <div class="cuerpo"><div class="t1">${esc(p.nombre)}</div><div class="t2">${disponible} disponibles · ${money(p.precio)} ${chipVence(proximoVence, diasAlerta())}</div></div>
-      <input type="number" class="mini" min="0" max="${Math.max(0, disponible)}" step="any" inputmode="decimal" data-sel="${p.id}" placeholder="0" ${disponible <= 0 ? 'disabled' : ''} aria-label="Cantidad de ${esc(p.nombre)}"></div>`).join('')
+    const fila = (p, x, disponible, key, extra) => `<div class="fila sel-prod ${disponible <= 0 ? 'agotado' : ''}">${miniHTML(p.fotoId)}
+      <div class="cuerpo"><div class="t1">${esc(p.nombre)}${extra}</div><div class="t2">${disponible} disponibles · ${money(p.precio)} ${chipVence(x.proximoVence, diasAlerta())} ${p.condicion === 'usado' ? '<span class="chip t-durazno">Usado</span>' : ''}${I.esComision(p) ? '<span class="chip t-lav">Comisión</span>' : ''}</div></div>
+      <input type="number" class="mini" min="0" max="${Math.max(0, disponible)}" step="any" inputmode="decimal" data-sel="${esc(key)}" placeholder="0" ${disponible <= 0 ? 'disabled' : ''} aria-label="Cantidad de ${esc(p.nombre)}"></div>`;
+    q('#selLista', box).innerHTML = lista.length ? lista.map(x => {
+      const p = x.producto;
+      if (!p.porTalla) return fila(p, x, x.disponible, p.id, '');
+      const ts = I.tallasDisponibles(x);
+      return ts.length ? ts.map(t => fila(p, x, t.disponible, `${p.id}|${t.talla}`, ` <span class="chip t-cielo">Talla ${esc(t.talla || '—')}</span>`)).join('') : fila(p, x, 0, p.id, '');
+    }).join('')
       : `<p class="muted">${productos.length ? 'Sin resultados.' : 'Aún no hay productos en el inventario. Agrégalos en Ajustes > Inventario.'}</p>`;
     pintarMinis(box);
   };
@@ -227,12 +291,15 @@ export function elegirDelInventario({ excluirConsignacion = null, yaElegidos = [
     };
     q('#selOk', box).onclick = () => {
       const filas = [], errores = [];
-      for (const [pid, v] of Object.entries(cant)) {
+      for (const [key, v] of Object.entries(cant)) {
         const n = num(v); if (!(n > 0)) continue;
-        const x = info[pid];
-        const { asignacion, faltante } = I.asignarFEFO(x, n);
-        if (faltante > 0) { errores.push(`${x.producto.nombre}: solo hay ${n - faltante} disponibles`); continue; }
-        for (const a of asignacion) filas.push({ productoId: pid, loteId: a.loteId, lote: a.lote, vence: a.vence, descripcion: x.producto.nombre + (a.lote ? ` (lote ${a.lote})` : ''), cantidad: a.cantidad, valorUnitario: Number(x.producto.precio || 0), costo: x.producto.costo === '' || x.producto.costo == null ? '' : Number(x.producto.costo), fotoId: x.producto.fotoId || null });
+        const [pid, ...resto] = key.split('|'), talla = resto.length ? resto.join('|') : null;
+        const x = info[pid], pr = x.producto;
+        const { asignacion, faltante } = I.asignarFEFO(x, n, talla);
+        if (faltante > 0) { errores.push(`${pr.nombre}${talla ? ' talla ' + talla : ''}: solo hay ${n - faltante} disponibles`); continue; }
+        const costo = I.esComision(pr) || pr.costo === '' || pr.costo == null ? '' : Number(pr.costo);
+        for (const a of asignacion) filas.push({ productoId: pid, loteId: a.loteId, lote: a.lote, vence: a.vence, talla: a.talla || '', ...I.clasificacionDe(pr),
+          descripcion: pr.nombre + (a.talla ? ` (talla ${a.talla})` : '') + (a.lote ? ` (lote ${a.lote})` : ''), cantidad: a.cantidad, valorUnitario: Number(pr.precio || 0), costo, fotoId: pr.fotoId || null });
       }
       if (errores.length) return toast(errores.join('. '), true);
       if (!filas.length) return toast('Escribe la cantidad de al menos un producto', true);
@@ -246,7 +313,7 @@ function elegirDelInventarioConCodigo(opts, alElegir, codigo, cantPrevias) {
   if (!codigo) return;
   const p = S.listar('productos').find(x => x.codigoBarras === codigo);
   if (!p) { toast(`No hay ningún producto con el código ${codigo}`, true); return; }
-  const inp = q(`[data-sel="${p.id}"]`, box);
+  const inp = q(`[data-sel="${p.id}"]`, box) || [...box.querySelectorAll(`[data-sel^="${p.id}|"]`)].find(i => !i.disabled);
   Object.entries(cantPrevias || {}).forEach(([k, v]) => { const i = q(`[data-sel="${k}"]`, box); if (i) { i.value = v; i.dispatchEvent(new Event('input', { bubbles: true })); } });
   if (inp && !inp.disabled) { inp.value = num(inp.value) + 1; inp.dispatchEvent(new Event('input', { bubbles: true })); inp.focus(); inp.scrollIntoView({ block: 'center' }); }
 }
@@ -280,6 +347,104 @@ export function completarValores(despues) {
         S.guardar('productos', { ...p, ...v }); n++;
       }
       cerrar(); toast(n ? `Valores guardados en ${n} producto(s)` : 'No escribiste ningún valor'); despues?.();
+    };
+  }, { ancho: true });
+}
+
+/**
+ * Recibir varios artículos de un mismo propietario (o usados comprados) en una sola pantalla.
+ * Las filas con el mismo nombre se unen en un producto con una entrada por talla.
+ */
+export function recibirDePropietario(previo, despues) {
+  const st = previo || { propietarioId: '', condicion: 'usado', modalidad: 'comision', comisionPct: aj().comisionDefecto ?? 30, categoria: '', costoMoneda: 'COP', trm: '', fecha: new Date().toISOString().slice(0, 10),
+    filas: [0, 1, 2].map(() => ({ nombre: '', talla: '', cantidad: 1, precio: '', costo: '', fotoId: null })) };
+  const filaVacia = () => ({ nombre: '', talla: '', cantidad: 1, precio: '', costo: '', fotoId: null });
+  modal(`<h2>Recibir artículos</h2><p class="muted" style="margin-top:-6px">Registra de una vez varios artículos de un mismo propietario, o usados que compraste para revender.</p>
+    <form id="frec" novalidate>
+      <label for="rcProp">Propietario</label>
+      <div class="fila-campo"><select id="rcProp" name="propietarioId"><option value="">Libre: es mío</option>${S.listar('personas').sort((a, b) => a.nombre.localeCompare(b.nombre)).map(x => `<option value="${x.id}" ${x.id === st.propietarioId ? 'selected' : ''}>${esc(x.nombre)}</option>`).join('')}</select><button type="button" class="btn sm" id="rcNueva">${icon('mas')}Nueva</button></div>
+      <div class="chips-sel" style="margin-top:8px">${Object.entries(I.CONDICIONES).map(([k, v]) => `<label><input type="radio" name="condicion" value="${k}" ${st.condicion === k ? 'checked' : ''}>${v}</label>`).join('')}</div>
+      <div id="rcModWrap"><label>¿Cómo lo vas a vender?</label>
+        <div class="chips-sel">${[['comision', 'Por comisión'], ['compra', 'Compra directa']].map(([k, v]) => `<label><input type="radio" name="modalidad" value="${k}" ${st.modalidad === k ? 'checked' : ''}>${v}</label>`).join('')}</div></div>
+      <div class="f3"><div id="rcComWrap"><label for="rcCom">Tu comisión (%)</label><input id="rcCom" name="comisionPct" type="number" min="0" max="100" step="any" inputmode="decimal" value="${esc(st.comisionPct)}"></div>
+        <div><label for="rcCat">Categoría</label><input id="rcCat" name="categoria" list="cats2" value="${esc(st.categoria)}" placeholder="Ej.: Ropa"><datalist id="cats2">${categorias().map(c => `<option value="${esc(c)}">`).join('')}</datalist></div>
+        <div><label for="rcFecha">Fecha de ingreso</label><input id="rcFecha" name="fecha" type="date" value="${esc(st.fecha)}"></div></div>
+      <div id="rcMonWrap" class="f2"><div><label for="rcMon">Costo en</label><select id="rcMon" name="costoMoneda">${opciones({ COP: 'Pesos (COP)', USD: 'Dólares (USD)' }, st.costoMoneda)}</select></div>
+        <div id="rcTrmWrap"><label for="rcTrm">TRM del día</label><div class="fila-campo"><input id="rcTrm" name="trm" type="number" min="0" step="any" inputmode="decimal" value="${esc(st.trm)}"><button type="button" class="btn sm" id="rcTrmHoy">Traer</button></div></div></div>
+      <h3 style="margin:14px 0 6px">Artículos</h3>
+      <div id="rcFilas"></div>
+      <button type="button" class="btn sm" id="rcAdd">${icon('mas')}Otra fila</button>
+      <p class="hint">Mismo nombre en varias filas con tallas distintas = un solo producto con sus tallas. Toca el cuadro de la cámara para ponerle foto.</p>
+      <div class="hint" id="rcRes"></div>
+      <div class="acciones"><button class="btn pri">${icon('check')}Guardar artículos</button><button type="button" class="btn ghost" data-cerrar>Cancelar</button></div>
+    </form>`, (box, cerrar) => {
+    const f = q('#frec', box);
+    const val = n => f.querySelector(`[name=${n}]:checked`)?.value;
+    const leerCab = () => { const d = Object.fromEntries(new FormData(f)); Object.assign(st, { propietarioId: d.propietarioId, condicion: d.condicion, modalidad: d.modalidad || st.modalidad, comisionPct: d.comisionPct, categoria: d.categoria, fecha: d.fecha, costoMoneda: d.costoMoneda, trm: d.trm }); };
+    const modalidad = () => (f.propietarioId.value ? val('modalidad') || 'comision' : 'propio');
+    const pintarFilas = () => {
+      const conCosto = modalidad() !== 'comision', usd = f.costoMoneda.value === 'USD', cc = conCosto ? ' con-costo' : '';
+      q('#rcFilas', box).innerHTML = `<div class="rec-row rec-head${cc}"><span>Nombre</span><span>Talla</span><span>Cant.</span><span>Precio</span>${conCosto ? `<span>Costo${usd ? ' US$' : ''}</span>` : ''}<span>Foto</span><span></span></div>` + st.filas.map((r, i) => `<div class="rec-row${cc}">
+        <input class="nom" data-r="${i}" data-k="nombre" value="${esc(r.nombre)}" placeholder="Nombre del artículo" aria-label="Nombre">
+        <input data-r="${i}" data-k="talla" value="${esc(r.talla)}" placeholder="Talla" list="tallasRec" aria-label="Talla">
+        <input data-r="${i}" data-k="cantidad" type="number" min="1" step="any" inputmode="decimal" value="${esc(r.cantidad)}" aria-label="Cantidad">
+        <input data-r="${i}" data-k="precio" type="number" min="0" step="any" inputmode="decimal" value="${esc(r.precio)}" placeholder="Precio" aria-label="Precio de venta">
+        ${conCosto ? `<input data-r="${i}" data-k="costo" type="number" min="0" step="any" inputmode="decimal" value="${esc(r.costo)}" placeholder="${usd ? 'US$' : 'Costo'}" aria-label="Costo">` : ''}
+        <label class="foto-mini" aria-label="Foto">${r.fotoId ? `<img data-foto="${esc(r.fotoId)}" alt="" hidden>` : icon('caja')}<input type="file" accept="image/*" data-foto-r="${i}" hidden></label>
+        <button type="button" class="btn sm dan" data-rdel="${i}" aria-label="Quitar fila">${icon('borrar')}</button></div>`).join('') + `<datalist id="tallasRec">${['XS', 'S', 'M', 'L', 'XL', 'XXL', 'Única'].map(t => `<option value="${t}">`).join('')}</datalist>`;
+      pintarMinis(q('#rcFilas', box));
+      resumen();
+    };
+    const resumen = () => {
+      const filas = st.filas.filter(r => r.nombre.trim()), mod = modalidad(), pct = num(f.comisionPct.value);
+      const total = filas.reduce((s, r) => s + num(r.cantidad) * num(r.precio), 0);
+      q('#rcRes', box).textContent = filas.length ? `${filas.length} fila(s), ${filas.reduce((s, r) => s + num(r.cantidad), 0)} und., ${money(total)} a precio de venta${mod === 'comision' ? ` · tu comisión ${money(total * pct / 100)}` : ''}.` : '';
+    };
+    const cabecera = () => {
+      const mod = modalidad();
+      q('#rcModWrap', box).hidden = !f.propietarioId.value;
+      q('#rcComWrap', box).hidden = mod !== 'comision';
+      q('#rcMonWrap', box).hidden = mod === 'comision';
+      q('#rcTrmWrap', box).hidden = f.costoMoneda.value !== 'USD';
+    };
+    cabecera(); pintarFilas();
+    f.addEventListener('change', e => { if (['propietarioId', 'modalidad', 'costoMoneda'].includes(e.target.name)) { cabecera(); pintarFilas(); } else resumen(); });
+    f.addEventListener('input', e => { const t = e.target; if (t.dataset.r !== undefined) { st.filas[t.dataset.r][t.dataset.k] = t.value; resumen(); } if (t.name === 'comisionPct') resumen(); });
+    q('#rcFilas', box).addEventListener('change', async e => {
+      const i = e.target.dataset.fotoR; if (i === undefined) return;
+      const file = e.target.files[0]; if (!file) return;
+      try { st.filas[i].fotoId = await guardarFoto(file); pintarFilas(); } catch (err) { toast(err.message, true); }
+    });
+    q('#rcFilas', box).addEventListener('click', e => { const b = e.target.closest('[data-rdel]'); if (b) { st.filas.splice(+b.dataset.rdel, 1); if (!st.filas.length) st.filas.push(filaVacia()); pintarFilas(); } });
+    q('#rcAdd', box).onclick = () => { st.filas.push({ ...filaVacia(), talla: '' }); pintarFilas(); q(`[data-r="${st.filas.length - 1}"][data-k="nombre"]`, box)?.focus(); };
+    q('#rcNueva', box).onclick = () => { leerCab(); editarPersona(null, n => recibirDePropietario({ ...st, propietarioId: n.id }, despues)); };
+    q('#rcTrmHoy', box).onclick = ev => conBoton(ev.currentTarget, async () => {
+      try { f.trm.value = await trmDe(f.fecha.value || new Date().toISOString().slice(0, 10)); toast(`TRM: ${money(f.trm.value)}`); } catch (e) { toast(e.message + '. Escríbela a mano.', true); }
+    });
+    f.onsubmit = ev => {
+      ev.preventDefault(); leerCab();
+      const mod = modalidad(), usd = mod !== 'comision' && f.costoMoneda.value === 'USD', pct = num(f.comisionPct.value), trm = num(f.trm.value);
+      const filas = st.filas.map(r => ({ ...r, nombre: r.nombre.trim(), talla: r.talla.trim(), cantidad: num(r.cantidad), precio: num(r.precio) })).filter(r => r.nombre);
+      if (!filas.length) return toast('Escribe al menos un artículo', true);
+      if (filas.some(r => !(r.cantidad > 0))) return toast('Revisa las cantidades', true);
+      if (mod === 'comision' && !(pct >= 0 && pct <= 100)) return toast('La comisión debe estar entre 0 y 100 %', true);
+      if (usd && filas.some(r => r.costo !== '') && !(trm > 0)) return toast('Escribe la TRM del día (o toca "Traer")', true);
+      const grupos = new Map();
+      for (const r of filas) { const k = r.nombre.toLowerCase(); if (!grupos.has(k)) grupos.set(k, []); grupos.get(k).push(r); }
+      let n = 0;
+      for (const rs of grupos.values()) {
+        const r0 = rs[0], porTalla = rs.some(r => r.talla);
+        const costoUnit = r => (mod === 'comision' || r.costo === '' ? '' : usd ? I.costoEnPesos({ costoMoneda: 'USD', costoUSD: num(r.costo), trm }) : num(r.costo));
+        S.guardar('productos', {
+          nombre: r0.nombre, referencia: '', codigoBarras: '', categoria: st.categoria.trim(), precio: r0.precio, costo: costoUnit(r0),
+          condicion: st.condicion || 'usado', propietarioId: st.propietarioId || '', modalidad: mod, comisionPct: mod === 'comision' ? pct : 0,
+          costoMoneda: usd ? 'USD' : 'COP', costoUSD: usd && r0.costo !== '' ? num(r0.costo) : '', trm: usd ? trm : '', porTalla,
+          fotoId: rs.find(r => r.fotoId)?.fotoId || null,
+          lotes: rs.map(r => ({ id: I.uidLote(), lote: '', talla: r.talla || (porTalla ? 'Única' : ''), vence: '', cantidad: r.cantidad, ingreso: st.fecha || new Date().toISOString().slice(0, 10), origen: 'recepcion' })),
+        });
+        n++;
+      }
+      cerrar(); toast(`${n} producto(s) registrados`); despues ? despues() : render();
     };
   }, { ancho: true });
 }

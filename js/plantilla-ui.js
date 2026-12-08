@@ -19,7 +19,7 @@ export async function descargarPlantilla() {
   const h = ws.getRow(1);
   h.font = { bold: true, color: { argb: 'FFFFFFFF' } }; h.alignment = { vertical: 'middle', wrapText: true }; h.height = 34;
   h.eachCell(c => { c.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: MORADO } }; });
-  ws.addRow({ nombre: 'EJEMPLO - Crema hidratante 250 ml (borra o deja esta fila, no se carga)', referencia: 'CH-250', codigoBarras: '7701234567890', categoria: 'Cuidado personal', costo: 18000, precio: 32000, lote: 'L2401', vence: new Date(Date.UTC(2027, 5, 30)), cantidad: 12, foto: 'crema.jpg' });
+  ws.addRow({ nombre: 'EJEMPLO - Crema hidratante 250 ml (borra o deja esta fila, no se carga)', referencia: 'CH-250', codigoBarras: '7701234567890', categoria: 'Cuidado personal', costo: 18000, precio: 32000, lote: 'L2401', vence: new Date(Date.UTC(2027, 5, 30)), cantidad: 12, talla: '', condicion: 'nuevo', propietario: '', modalidad: '', comisionPct: '', moneda: 'COP', trm: '', foto: 'crema.jpg' });
   ws.getRow(2).font = { italic: true, color: { argb: 'FF8A86A6' } };
   const N = 1000;
   for (let r = 2; r <= N; r++) {
@@ -47,6 +47,9 @@ export async function descargarPlantilla() {
     ['   b) O escribe el nombre del archivo de la foto (ej. crema.jpg). Al cargar la plantilla en la app, toca "Elegir fotos" y selecciónalas todas.'],
     ['   En Google Sheets usa la forma b), porque las imágenes no se exportan.'],
     ['6. La fila que empieza por "EJEMPLO" nunca se carga.'],
+    ['7. Talla: si el producto viene por tallas, una fila por talla con el mismo nombre (ej. Blusa lino: S, M, L).'],
+    ['8. Usados y propietarios: Condición = nuevo o usado. Propietario = nombre exacto de una persona ya registrada en Personas (vacío si es tuyo). Modalidad = comisión (sigue siendo del propietario) o compra (se lo compraste). Comisión % = tu porcentaje.'],
+    ['9. Costo en dólares: escribe el costo en USD, Moneda del costo = USD y la TRM del día de ingreso. La app guarda el costo en pesos con esa TRM.'],
     [''],
     ['Qué revisa la app antes de cargar', true],
     ['• Reconoce si el producto ya existe por código de barras, luego por referencia y luego por nombre. Si existe, solo le agrega el lote nuevo.'],
@@ -72,7 +75,7 @@ export function dialogoCarga(despues) {
   let leido = null, fotos = new Map(), plan = null;
   const pintar = box => {
     if (!leido) { q('#cmRes', box).innerHTML = ''; q('#cmOk', box).hidden = true; return; }
-    plan = planificar(leido.filas, S.listar('productos'), { fecha1904: leido.fecha1904, nombresFotos: new Set(fotos.keys()) });
+    plan = planificar(leido.filas, S.listar('productos'), { fecha1904: leido.fecha1904, nombresFotos: new Set(fotos.keys()), personas: S.listar('personas'), comisionDefecto: S.ajustes().comisionDefecto ?? 30 });
     const r = plan.resumen, cargables = r.nuevosProductos + r.nuevosLotes + r.completados;
     const conFoto = plan.items.filter(i => ['nuevo_producto', 'nuevo_lote'].includes(i.estado) && fotoDe(i)).length;
     q('#cmRes', box).innerHTML = `<div class="mosaico" style="margin-top:6px">
@@ -147,11 +150,12 @@ export function dialogoCarga(despues) {
           if (Object.keys(extra).length) { S.guardar('productos', { ...p, ...extra }); nc++; }
           continue;
         }
-        const lote = d.cantidad > 0 ? { id: I.uidLote(), lote: d.lote, vence: d.vence || '', cantidad: d.cantidad, ingreso: hoy, origen: 'plantilla' } : null;
+        const lote = d.cantidad > 0 ? { id: I.uidLote(), lote: d.lote, talla: d.talla || '', vence: d.vence || '', cantidad: d.cantidad, ingreso: hoy, origen: 'plantilla' } : null;
+        const clasif = { condicion: d.condicion, propietarioId: d.propietarioId || '', modalidad: d.modalidad, comisionPct: d.comisionPct || 0, costoMoneda: d.moneda === 'USD' && d.costoUSD != null ? 'USD' : 'COP', costoUSD: d.costoUSD ?? '', trm: d.moneda === 'USD' ? d.trm ?? '' : '', porTalla: !!d.talla };
         const id = i.productoId || creados.get(i.claveProducto);
         if (!id) {
           const fotoId = await subirFoto(i);
-          const g = S.guardar('productos', { nombre: d.nombre, referencia: d.referencia, codigoBarras: d.codigoBarras, categoria: d.categoria, costo: d.costo ?? '', precio: d.precio ?? 0, lotes: lote ? [lote] : [], fotoId });
+          const g = S.guardar('productos', { ...clasif, nombre: d.nombre, referencia: d.referencia, codigoBarras: d.codigoBarras, categoria: d.categoria, costo: d.costo ?? '', precio: d.precio ?? 0, lotes: lote ? [lote] : [], fotoId });
           creados.set(i.claveProducto, g.id); np++; if (lote) nl++;
         } else {
           const p = S.obtener('productos', id); if (!p) continue;
@@ -160,6 +164,7 @@ export function dialogoCarga(despues) {
           for (const k of ['referencia', 'codigoBarras', 'categoria']) if (!p[k] && d[k]) extra[k] = d[k];
           if (vacioV(p.costo) && d.costo > 0) extra.costo = d.costo;
           if (vacioV(p.precio) && d.precio > 0) extra.precio = d.precio;
+          if (d.talla && !p.porTalla) extra.porTalla = true;
           S.guardar('productos', { ...p, ...extra, lotes: lote ? [...(p.lotes || []), lote] : p.lotes });
           if (lote) nl++;
         }

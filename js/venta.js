@@ -19,9 +19,9 @@ export const valorNetoUnidad = (p, it) => Number(it.valorUnitario || 0) * factor
 
 export function gananciaVenta(p, movs = []) {
   const inv = inventario(p, movs), f = factorDescuento(p);
-  const conCosto = p.productos.every(x => x.costo !== '' && x.costo != null);
+  const conCosto = p.productos.every(x => I.costoUnitarioItem(x, 0) != null || I.esComision(x));
   const neto = inv.reduce((s, x) => s + (x.cantidad - x.devuelto) * x.valorUnitario * f, 0);
-  const costo = inv.reduce((s, x, i) => s + (x.cantidad - x.devuelto) * Number(p.productos[i].costo || 0), 0);
+  const costo = inv.reduce((s, x, i) => s + (x.cantidad - x.devuelto) * (I.costoUnitarioItem(p.productos[i], x.valorUnitario * f) || 0), 0);
   return { conCosto, venta: neto, costo, ganancia: neto - costo };
 }
 
@@ -97,7 +97,7 @@ export function formVenta(id) {
   const pintarProds = () => {
     if (!p.productos.length) { q('#prods').innerHTML = '<p class="muted">Agrega los productos desde el inventario, o crea uno nuevo.</p>'; return; }
     q('#prods').innerHTML = p.productos.map((x, i) => `<div class="prod-row de-inv"><div class="prod-inv"><span class="mini-foto">${x.fotoId ? `<img data-foto="${esc(x.fotoId)}" alt="" hidden>` : ''}<span class="sin-foto">${icon('caja')}</span></span>
-        <span><b>${esc(x.descripcion)}</b>${x.nuevo ? ' <span class="chip t-cielo">Nuevo en inventario</span>' : ''}${x.vence ? ' ' + chipVence(x.vence, diasAlerta()) : ''}${x.precioLista && num(x.valorUnitario) < x.precioLista ? `<small class="muted"> precio ${money(x.precioLista)}, desc. ${Math.round((1 - num(x.valorUnitario) / x.precioLista) * 100)}%</small>` : ''}${x.costo !== '' && x.costo != null ? `<small class="muted"> costo ${money(x.costo)}</small>` : ''}</span></div>
+        <span><b>${esc(x.descripcion)}</b>${x.nuevo ? ' <span class="chip t-cielo">Nuevo en inventario</span>' : ''}${x.vence ? ' ' + chipVence(x.vence, diasAlerta()) : ''}${x.precioLista && num(x.valorUnitario) < x.precioLista ? `<small class="muted"> precio ${money(x.precioLista)}, desc. ${Math.round((1 - num(x.valorUnitario) / x.precioLista) * 100)}%</small>` : ''}${I.esComision(x) ? `<small class="muted"> comisión ${x.comisionPct}% · de ${esc(S.obtener('personas', x.propietarioId)?.nombre || 'propietario')}</small>` : x.costo !== '' && x.costo != null ? `<small class="muted"> costo ${money(x.costo)}</small>` : ''}${x.talla ? ` <span class="chip t-cielo">Talla ${esc(x.talla)}</span>` : ''}</span></div>
       <input data-i="${i}" data-k="cantidad" type="number" min="0" step="any" inputmode="decimal" value="${esc(x.cantidad)}" aria-label="Cantidad" ${tieneMov || !x.nuevo ? 'readonly' : ''} title="${x.nuevo ? '' : 'Para cambiar la cantidad, quita el producto y agrégalo de nuevo'}">
       <input data-i="${i}" data-k="valorUnitario" type="number" min="0" step="any" inputmode="decimal" value="${esc(x.valorUnitario)}" placeholder="Precio" aria-label="Precio unitario" ${tieneMov ? 'readonly' : ''}>
       <button type="button" class="btn sm dan" data-del="${i}" aria-label="Quitar" ${tieneMov ? 'disabled' : ''}>${icon('borrar')}</button></div>`).join('');
@@ -115,7 +115,8 @@ export function formVenta(id) {
     q('#cuentaWrap').hidden = !contado && !(num(p.cuotaInicial) > 0);
     if (p.cobraInteres && !contado) { q('#usura').innerHTML = avisoUsuraHTML(p.interes); enlazarUsura(q('#usura'), actualizar); }
     const pv = plano(), cr = !contado && pv.monto > 0 ? C.generarCronograma(pv, dec()) : null;
-    const costo = p.productos.reduce((s, x) => s + num(x.cantidad) * num(x.costo), 0), conCosto = p.productos.length && p.productos.every(x => x.costo !== '' && x.costo != null);
+    const fac = subtotal() > 0 ? tot / subtotal() : 1;
+    const costo = p.productos.reduce((s, x) => s + num(x.cantidad) * (I.costoUnitarioItem({ ...x, costo: x.costo }, num(x.valorUnitario) * fac) || 0), 0), conCosto = p.productos.length && p.productos.every(x => I.esComision(x) || (x.costo !== '' && x.costo != null));
     const intereses = cr ? cr.totales.interes : 0;
     q('#resLado').innerHTML = `<div class="ganancia-dest"><span>Total de la venta</span><b>${money(tot)}</b><small>${p.productos.length} producto(s), ${p.productos.reduce((s, x) => s + num(x.cantidad), 0)} unidades</small></div>
       ${conCosto ? `<div class="linea-res"><span>Costo de la mercancía</span><span>${money(costo)}</span></div><div class="linea-res"><span>Ganancia en la venta</span><span>${money(tot - costo)}</span></div>` : ''}

@@ -4,7 +4,7 @@ import * as Fotos from './fotos.js';
 
 const KEY = 'prestamos_db_v1';
 const CFG_KEY = 'prestamos_sync_v1'; // credenciales de sync: SOLO en este dispositivo, nunca se sincronizan
-export const COLECCIONES = ['personas', 'cuentas', 'prestamos', 'abonos', 'envios', 'ajustes', 'prestamistas', 'pagares', 'productos', 'auditorias', 'reportes', 'vista_vendedor'];
+export const COLECCIONES = ['personas', 'cuentas', 'prestamos', 'abonos', 'envios', 'ajustes', 'prestamistas', 'pagares', 'productos', 'auditorias', 'reportes', 'vista_vendedor', 'pagos_propietarios'];
 
 const vacio = () => Object.fromEntries(COLECCIONES.map(c => [c, {}]));
 let db = cargar();
@@ -50,6 +50,7 @@ export const AJUSTES_DEF = {
   moneda: 'COP', locale: 'es-CO', decimales: 0,
   mailerUrl: '', mailerToken: '', remitenteNombre: 'Control de Préstamos', replyTo: '', copiaOculta: '', correoInformes: '',
   recordatoriosActivos: true, diasRecordatorio: 3, diasAlertaVencimiento: 30, mensajeRecordatorio: '', usura: {}, usuraLeida: '',
+  comisionDefecto: 30,
   piePdf: 'Documento informativo generado por el sistema de control de préstamos. Verifique los valores antes de realizar pagos.',
 };
 export const ajustes = () => {

@@ -1,5 +1,5 @@
 -- =====================================================================
--- Control de Préstamos: base de datos de sincronización (versión 5: usuarios, permisos, vendedores y ventas directas)
+-- Control de Préstamos: base de datos de sincronización (versión 6: usuarios, permisos, vendedores, ventas directas y propietarios)
 -- Ejecutar en Supabase: SQL Editor > New query > pegar TODO > Run.
 -- Se puede ejecutar varias veces: no borra datos.
 -- La administradora es el PRIMER usuario creado en Authentication > Users.
@@ -20,7 +20,7 @@ create index if not exists registros_prestamo_idx on public.registros ((data->>'
 
 alter table public.registros drop constraint if exists registros_coleccion_check;
 alter table public.registros add constraint registros_coleccion_check
-  check (coleccion in ('personas','cuentas','prestamos','abonos','envios','ajustes','prestamistas','pagares','productos','fotos','auditorias','reportes','vista_vendedor'));
+  check (coleccion in ('personas','cuentas','prestamos','abonos','envios','ajustes','prestamistas','pagares','productos','fotos','auditorias','reportes','vista_vendedor','pagos_propietarios'));
 
 -- ---------- 2. Usuarios del espacio ----------
 create table if not exists public.administradores (

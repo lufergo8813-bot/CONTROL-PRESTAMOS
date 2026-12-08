@@ -129,6 +129,15 @@ La primera persona creada en Supabase es la **administradora**. Solo ella ve a t
 - En **Cartera** hay un filtro **Ventas**.
 - En **Informes → Ventas** ves, por periodo, lo vendido (directas y en consignación), costo, ganancia y margen, ventas por mes, productos más vendidos, por cliente, lo que está por cobrar y la mercancía en consignación. Se puede descargar en PDF o enviar por correo.
 
+## Usados, propietarios, dólares y tallas (versión 2.7)
+- Cada producto tiene **Clasificación**: Nuevo o Usado, y **Propietario** (libre si es tuyo).
+- Si tiene propietario: **Por comisión** (sigue siendo del propietario; tú ganas tu %) o **Compra directa** (se lo compraste para revender).
+- **Recibir de un propietario** (en Inventario): eliges el propietario una vez y registras varios artículos en filas, con talla, cantidad, precio y foto. Mismo nombre con distintas tallas = un producto con sus tallas.
+- **Costo en dólares**: costo en USD y la TRM del día de ingreso (botón **Traer TRM** trae la oficial). Se guarda el costo en pesos con esa TRM.
+- **Tallas**: marca "Se vende por tallas"; cada entrada lleva su talla y al vender eliges la talla.
+- **Propietarios** (en Inventario): cuánto vendiste de cada uno, tu comisión, lo que le debes (de lo ya cobrado) y lo que le deberás; **Registrar pago** guarda lo que le pagas.
+- La plantilla de Excel trae columnas nuevas: Talla, Condición, Propietario, Modalidad, Comisión %, Moneda del costo y TRM.
+
 ## Paso 8. Carga masiva y auditoría del inventario
 
 - **Valor de la bodega**: en Inventario ves el valor a costo y a precio de venta. Si hay productos sin costo o sin precio, aparece **Completar costos y precios**, una tabla para escribirlos todos de una vez. También puedes completarlos con la plantilla (fila con el nombre, costo, precio y Cantidad 0).

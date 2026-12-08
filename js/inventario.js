@@ -60,14 +60,15 @@ export function existencias(productos, consignaciones, movimientosDe, { excluirC
 }
 
 /** Reparte una cantidad entre los lotes con existencia, primero los que vencen antes (FEFO). */
-export function asignarFEFO(infoProducto, cantidad) {
+export function asignarFEFO(infoProducto, cantidad, talla = null) {
   let resta = Number(cantidad || 0);
   const out = [];
   for (const l of infoProducto.lotes) {
     if (resta <= 0) break;
     if (l.disponible <= 0) continue;
+    if (talla !== null && (l.talla || '') !== talla) continue;
     const t = Math.min(resta, l.disponible);
-    out.push({ loteId: l.id, lote: l.lote, vence: l.vence || '', cantidad: t });
+    out.push({ loteId: l.id, lote: l.lote, vence: l.vence || '', talla: l.talla || '', cantidad: t });
     resta -= t;
   }
   return { asignacion: out, faltante: resta };
@@ -109,9 +110,10 @@ export function gananciaConsignacion(c, movimientos = []) {
   for (const m of movimientos) if (!m.deleted && m.tipo === 'devolucion') for (const d of m.detalle || []) dev[d.i] = (dev[d.i] || 0) + Number(d.cantidad || 0);
   let esperada = 0, realizada = 0, conCosto = false;
   items.forEach((it, i) => {
-    if (it.costo == null || it.costo === '') return;
+    const cu = costoUnitarioItem(it, Number(it.valorUnitario || 0));
+    if (cu == null) return;
     conCosto = true;
-    const margen = Number(it.valorUnitario || 0) - Number(it.costo || 0);
+    const margen = Number(it.valorUnitario || 0) - cu;
     esperada += margen * (Number(it.cantidad || 0) - (dev[i] || 0));
     realizada += margen * (ven[i] || 0);
   });
@@ -171,12 +173,39 @@ export const mueveInventario = p => p && (p.clase === 'consignacion' || p.clase 
 /** Valor de la mercancía en bodega a costo y a precio de venta, y cuántos productos con existencias no tienen costo o precio. */
 export function valorBodega(info) {
   const sinValor = v => v === '' || v == null || !(Number(v) > 0);
-  const r = { unidades: 0, costo: 0, precio: 0, sinCosto: 0, sinPrecio: 0, unidSinCosto: 0, unidSinPrecio: 0, productos: 0 };
+  const r = { unidades: 0, costo: 0, precio: 0, sinCosto: 0, sinPrecio: 0, unidSinCosto: 0, unidSinPrecio: 0, productos: 0, comisionPrecio: 0, comisionUnidades: 0 };
   for (const { producto: p, disponible } of Object.values(info)) {
     if (!(disponible > 0)) continue;
     r.productos++; r.unidades += disponible;
-    if (sinValor(p.costo)) { r.sinCosto++; r.unidSinCosto += disponible; } else r.costo += disponible * Number(p.costo);
+    if (esComision(p)) { r.comisionUnidades += disponible; r.comisionPrecio += disponible * Number(p.precio || 0); } // no es mercancía tuya: no tiene costo para ti
+    else if (sinValor(p.costo)) { r.sinCosto++; r.unidSinCosto += disponible; } else r.costo += disponible * Number(p.costo);
     if (sinValor(p.precio)) { r.sinPrecio++; r.unidSinPrecio += disponible; } else r.precio += disponible * Number(p.precio);
   }
   return r;
 }
+
+// ---------- Clasificación: condición, propietario, comisión, dólares y tallas ----------
+export const CONDICIONES = { nuevo: 'Nuevo', usado: 'Usado' };
+export const MODALIDADES = { propio: 'Propio', comision: 'Por comisión', compra: 'Compra directa' };
+/** El artículo es de un propietario y se vende por comisión (no es inventario propio). */
+export const esComision = p => p?.modalidad === 'comision' && !!p?.propietarioId;
+/** Costo por unidad de un ítem vendido o entregado. En comisión es la parte del propietario sobre el precio cobrado (tu ganancia es la comisión). null = sin costo registrado. */
+export function costoUnitarioItem(it, valorNetoUnidad) {
+  if (esComision(it)) return valorNetoUnidad * (1 - Number(it.comisionPct || 0) / 100);
+  return it.costo === '' || it.costo == null ? null : Number(it.costo);
+}
+/** Costo en pesos: si se registró en dólares, con la TRM del día de ingreso. */
+export function costoEnPesos({ costoMoneda, costoUSD, trm, costo }) {
+  if (costoMoneda === 'USD') { const u = Number(costoUSD), t = Number(trm); return u > 0 && t > 0 ? Math.round(u * t) : ''; }
+  return costo === '' || costo == null ? '' : Number(costo);
+}
+/** Datos de clasificación que se copian a cada ítem vendido o entregado (para que cambios posteriores no alteren lo ya vendido). */
+export const clasificacionDe = p => ({ condicion: p.condicion || 'nuevo', propietarioId: p.propietarioId || '', modalidad: p.modalidad || 'propio', comisionPct: esComision(p) ? Number(p.comisionPct || 0) : 0 });
+/** Tallas con unidades disponibles de un producto: [{ talla, disponible }]. */
+export function tallasDisponibles(infoProducto) {
+  const m = {};
+  for (const l of infoProducto.lotes) m[l.talla || ''] = (m[l.talla || ''] || 0) + Math.max(0, l.disponible);
+  return Object.entries(m).map(([talla, disponible]) => ({ talla, disponible })).sort((a, b) => ordenTalla(a.talla) - ordenTalla(b.talla) || a.talla.localeCompare(b.talla, 'es', { numeric: true }));
+}
+const ORDEN = ['XXS', 'XS', 'S', 'M', 'L', 'XL', 'XXL', 'XXXL'];
+const ordenTalla = t => { const i = ORDEN.indexOf(String(t).toUpperCase()); return i < 0 ? 100 : i; };

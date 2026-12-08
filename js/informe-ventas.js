@@ -1,5 +1,6 @@
 // Informe de ventas (directas y en consignación): cálculos puros, sin pantalla.
 import * as C from './calc.js';
+import { costoUnitarioItem } from './inventario.js';
 
 export const PERIODOS_VENTAS = { mes: 'Este mes', anterior: 'Mes anterior', tres: 'Últimos 3 meses', anio: 'Este año', todo: 'Todo' };
 
@@ -15,7 +16,6 @@ export function rangoPeriodo(clave, hoy = C.hoyISO()) {
 
 const r2 = v => Math.round(v * 100) / 100;
 const vivos = l => l.filter(x => !x.deleted);
-const costoNum = c => (c === '' || c == null ? null : Number(c));
 
 /** Unidades devueltas por ítem en una lista de movimientos. */
 function devueltos(movs) {
@@ -36,7 +36,7 @@ export function informeVentas(docs, abonosDe, nombreDe, [desde, hasta], hoy = C.
   const porMes = {}, porProducto = {}, porPersona = {};
   const sumar = (tipo, fecha, it, unidades, valor, personaId) => {
     if (!(unidades > 0)) return;
-    const c = costoNum(it.costo), costo = c == null ? 0 : unidades * c, gan = c == null ? 0 : valor - costo;
+    const c = costoUnitarioItem(it, valor / unidades), costo = c == null ? 0 : unidades * c, gan = c == null ? 0 : valor - costo;
     const T = tot[tipo]; T.valor += valor; T.unidades += unidades; if (c == null) T.sinCosto += valor; else { T.costo += costo; T.ganancia += gan; }
     const mes = (porMes[fecha.slice(0, 7)] = porMes[fecha.slice(0, 7)] || { directas: 0, consignacion: 0, costo: 0, ganancia: 0, sinCosto: 0 });
     mes[tipo] += valor; if (c == null) mes.sinCosto += valor; else { mes.costo += costo; mes.ganancia += gan; }
@@ -74,7 +74,7 @@ export function informeVentas(docs, abonosDe, nombreDe, [desde, hasta], hoy = C.
       for (const a of movs) if (a.tipo !== 'devolucion') for (const d of a.detalle || []) vend[d.i] = (vend[d.i] || 0) + Number(d.cantidad || 0);
       items.forEach((it, i) => {
         const u = Number(it.cantidad || 0) - (dev[i] || 0) - (vend[i] || 0); if (u <= 0) return;
-        hoyEstado.consigUnidades += u; hoyEstado.consigValor += u * Number(it.valorUnitario || 0); hoyEstado.consigCosto += u * (costoNum(it.costo) || 0);
+        hoyEstado.consigUnidades += u; hoyEstado.consigValor += u * Number(it.valorUnitario || 0); hoyEstado.consigCosto += u * (costoUnitarioItem(it, Number(it.valorUnitario || 0)) || 0);
         Q().enConsignacion += u * Number(it.valorUnitario || 0);
       });
       if (e.estado !== 'pagado') { hoyEstado.porCobrarConsig += e.totalParaSaldar; hoyEstado.vencidoConsig += ['vencido', 'mora'].includes(e.estado) ? e.totalParaSaldar : 0; Q().porCobrar += e.totalParaSaldar; }
