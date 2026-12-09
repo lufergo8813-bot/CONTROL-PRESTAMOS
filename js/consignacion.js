@@ -8,7 +8,8 @@ import { editarPersona, editarPrestamista } from './editores.js';
 import { crearPagare, abrirPagare, pagareDe } from './pagare-ui.js';
 import { fechasConsignacion } from './recordatorios.js';
 import * as I from './inventario.js';
-import { elegirDelInventario, chipVence, diasAlerta } from './inventario-ui.js';
+import { elegirDelInventario, chipVence, diasAlerta, agregarFilasFEFO } from './inventario-ui.js';
+import { infoInventario } from './excel.js';
 import { pintarMinis } from './fotos.js';
 
 export function formConsignacion(id) {
@@ -20,6 +21,19 @@ export function formConsignacion(id) {
     recordatorio: { activo: true, modo: 'antes', dias: 3, cadaDias: 7, fechas: [], mensaje: '' }, conPagare: false, notas: '',
   };
   p.recordatorio = { activo: true, modo: 'antes', dias: 3, cadaDias: 7, fechas: [], mensaje: '', ...(p.recordatorio || {}) };
+  // Viene de un pedido de vendedor: persona y productos ya elegidos (FEFO)
+  let pedidoId = null;
+  if (!existente) {
+    let pre = null; try { pre = JSON.parse(sessionStorage.getItem('prefillConsignacion') || 'null'); } catch { /* nada */ }
+    sessionStorage.removeItem('prefillConsignacion');
+    if (pre) {
+      p.personaId = pre.personaId || ''; pedidoId = pre.pedidoId || null;
+      const filas = [], errores = [];
+      agregarFilasFEFO(infoInventario()[pre.productoId], Number(pre.cantidad) || 1, pre.talla || null, filas, errores);
+      if (filas.length) p.productos = filas;
+      if (errores.length) setTimeout(() => toast(errores.join('. ') + '. Ajusta la cantidad.', true), 300);
+    }
+  }
   const tieneMov = existente && abonosDe(id).length;
   const personasOpts = () => `<option value="">Elige la persona…</option>` + S.listar('personas').sort((x, y) => x.nombre.localeCompare(y.nombre)).map(x => `<option value="${x.id}" ${x.id === p.personaId ? 'selected' : ''}>${esc(x.nombre)}</option>`).join('');
   const prestOpts = () => (prestamistas().length ? '' : `<option value="">${esc(a.prestamistaNombre || 'Yo')}</option>`) + prestamistas().map(x => `<option value="${x.id}" ${x.id === p.prestamistaId ? 'selected' : ''}>${esc(x.nombre)}</option>`).join('');
@@ -144,6 +158,7 @@ export function formConsignacion(id) {
     if (!p.codigo) p.codigo = siguienteCodigo('CO');
     p.prestadoPor = S.obtener('prestamistas', p.prestamistaId)?.nombre || aj().prestamistaNombre || '';
     const g = S.guardar('prestamos', { ...p, clase: 'consignacion', plan: { tipo: 'libre' } });
+    if (pedidoId) { const r = S.obtener('reportes', pedidoId); if (r && r.estado === 'pendiente') S.guardar('reportes', { ...r, estado: 'confirmado', consignacionId: g.id, revisadoEn: new Date().toISOString() }); }
     toast(existente ? 'Consignación actualizada' : 'Consignación guardada');
     location.hash = '#/prestamo/' + g.id;
     if (p.conPagare && (!pagareDe(g) || pagareDe(g).estado !== 'firmado')) setTimeout(() => { const r = pagareDe(g); if (r) S.borrar('pagares', r.id); crearPagare(g); abrirPagare(g, { recienCreado: true }); }, 80);

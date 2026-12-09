@@ -36,6 +36,14 @@ export function guardar(col, obj) {
   programarSync();
   return rec;
 }
+/** Guarda o marca como borrados varios registros de una vez (una sola escritura en el dispositivo). */
+export function guardarLote(col, objs = [], borrarIds = []) {
+  if (!objs.length && !borrarIds.length) return;
+  const t = ahora();
+  for (const obj of objs) { const id = obj.id || uid(); const previo = db[col][id] || {}; db[col][id] = { ...previo, ...obj, id, creado: previo.creado || t, updatedAt: t, _dirty: true }; }
+  for (const id of borrarIds) if (db[col][id]) db[col][id] = { ...db[col][id], deleted: true, updatedAt: t, _dirty: true };
+  persistir(); programarSync();
+}
 export function borrar(col, id) {
   if (!db[col][id]) return;
   db[col][id] = { ...db[col][id], deleted: true, updatedAt: ahora(), _dirty: true };
@@ -51,6 +59,7 @@ export const AJUSTES_DEF = {
   mailerUrl: '', mailerToken: '', remitenteNombre: 'Control de Préstamos', replyTo: '', copiaOculta: '', correoInformes: '',
   recordatoriosActivos: true, diasRecordatorio: 3, diasAlertaVencimiento: 30, mensajeRecordatorio: '', usura: {}, usuraLeida: '',
   comisionDefecto: 30,
+  catalogoVendedores: true,
   piePdf: 'Documento informativo generado por el sistema de control de préstamos. Verifique los valores antes de realizar pagos.',
 };
 export const ajustes = () => {
@@ -125,8 +134,9 @@ export async function borrarDatosLocales() {
   persistir();
 }
 const ESCRITURA = { inventario: ['productos', 'auditorias'], vendedor: ['reportes'] };
+// vista_vendedor: la escribe el servidor, salvo el catálogo general que publican la administradora y la socia
 /** Qué colecciones sube este dispositivo según su rol (la base de datos lo vuelve a verificar). */
-export const puedeEscribir = col => col !== 'vista_vendedor' && (!ESCRITURA[rol()] || ESCRITURA[rol()].includes(col));
+export const puedeEscribir = col => (col === 'vista_vendedor' ? ['admin', 'socio'].includes(rol()) : !ESCRITURA[rol()] || ESCRITURA[rol()].includes(col));
 /** Llama una función de la base de datos (solo con sincronización activa). */
 export async function rpc(fn, args = {}) {
   return rest(`rpc/${fn}`, { method: 'POST', body: JSON.stringify(args) });

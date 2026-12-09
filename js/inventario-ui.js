@@ -57,7 +57,7 @@ export function vistaInventario() {
       </div>
       ${vb.sinCosto || vb.sinPrecio ? `<div class="alerta">El valor de la bodega está incompleto: ${vb.sinCosto} producto(s) con existencias no tienen costo${vb.sinPrecio ? ` y ${vb.sinPrecio} no tienen precio de venta` : ''}. <button class="btn sm pri" id="completarValores" style="margin-top:8px">${icon('editar')}Completar costos y precios</button></div>` : ''}
       ${vb.comisionUnidades ? `<p class="hint">Además hay ${vb.comisionUnidades} und. de propietarios por comisión (${money(vb.comisionPrecio)} a precio de venta, incluidas arriba). No son tu inversión: no cuentan en el valor a costo.</p>` : ''}
-      ${S.rol() === 'inventario' ? '' : `<div class="acciones"><button class="btn pri" id="recibir">${icon('mas')}Recibir de un propietario</button><a class="btn" href="#/propietarios">${icon('personas')}Propietarios</a></div>`}
+      ${S.rol() === 'inventario' ? '' : `<div class="acciones"><button class="btn pri" id="recibir">${icon('mas')}Recibir de un propietario</button><a class="btn" href="#/propietarios">${icon('personas')}Propietarios</a><a class="btn" href="#/catalogo">${icon('caja')}Ver catálogo</a></div>`}
       <div class="acciones"><button class="btn" id="excel">${icon('respaldo')}Excel del inventario</button><button class="btn" id="carga">${icon('mas')}Cargar en bloque (plantilla)</button><a class="btn" href="#/auditoria">${icon('check')}Auditoría</a></div>
       <div class="fila-campo" style="margin-top:6px"><div class="buscar">${icon('buscar')}<input id="bInv" type="search" placeholder="Buscar por nombre, referencia o código" value="${esc(filtroInv.texto)}"></div><button class="btn" id="scanBuscar" aria-label="Escanear">${icon('barras')}</button></div>
       <div class="filtros"><button data-cat="" class="${!filtroInv.categoria && !filtroInv.soloAlerta && !filtroInv.clase ? 'on' : ''}">Todos</button>${Object.entries(FILTROS_CLASE).map(([k, v]) => `<button data-clase="${k}" class="${filtroInv.clase === k ? 'on' : ''}">${v}</button>`).join('')}${filtroInv.soloAlerta ? '<button class="on" data-alerta>Por vencer ✕</button>' : ''}${categorias().map(c => `<button data-cat="${esc(c)}" class="${filtroInv.categoria === c ? 'on' : ''}">${esc(c)}</button>`).join('')}</div>
@@ -153,6 +153,7 @@ export function editarProducto(prod, despues) {
     <label for="prPrecio">Precio de venta</label><input id="prPrecio" name="precio" type="number" inputmode="decimal" min="0" step="any" value="${esc(p.precio)}">
     <div class="hint" id="prMargen"></div>
     <label class="check"><input type="checkbox" name="porTalla" id="prTalla" ${p.porTalla ? 'checked' : ''}> Se vende por tallas <span class="muted">(cada lote o entrada lleva su talla)</span></label>
+    ${S.rol() === 'inventario' ? '' : `<label class="check"><input type="checkbox" name="ocultoCatalogo" ${p.ocultoCatalogo ? 'checked' : ''}> Ocultar del catálogo de vendedores <span class="muted">(tú y tu socia sí lo ven)</span></label>`}
     <h3 style="margin:16px 0 4px">Lotes y existencias</h3><p class="hint" style="margin-top:0">Registra cada entrada de mercancía como un lote, con su fecha de vencimiento si la tiene.</p>
     <div id="lotes"></div>
     <button type="button" class="btn sm" id="addLote">${icon('mas')}Agregar lote / entrada</button>
@@ -237,7 +238,7 @@ export function editarProducto(prod, despues) {
       if (usd && d.costoUSD !== '' && !(num(d.trm) > 0)) return toast('Escribe la TRM del día de ingreso (o toca "Traer TRM")', true);
       const costo = modalidad === 'comision' ? '' : usd ? I.costoEnPesos({ costoMoneda: 'USD', costoUSD: num(d.costoUSD), trm: num(d.trm) }) : (d.costo === '' ? '' : num(d.costo));
       const clasif = { condicion: d.condicion || 'nuevo', propietarioId: prop, modalidad, comisionPct: modalidad === 'comision' ? num(d.comisionPct) : 0,
-        costoMoneda: usd ? 'USD' : 'COP', costoUSD: usd && d.costoUSD !== '' ? num(d.costoUSD) : '', trm: usd && d.trm !== '' ? num(d.trm) : '', porTalla: !!p.porTalla };
+        costoMoneda: usd ? 'USD' : 'COP', costoUSD: usd && d.costoUSD !== '' ? num(d.costoUSD) : '', trm: usd && d.trm !== '' ? num(d.trm) : '', porTalla: !!p.porTalla, ...(S.rol() === 'inventario' ? {} : { ocultoCatalogo: !!d.ocultoCatalogo }) };
       for (const l of lotes) { const e = estLote(l.id); if (e && l.cantidad < e.entregado - e.devuelto) return toast(`El lote ${l.lote || ''} no puede quedar con menos de ${e.entregado - e.devuelto} unidades (ya entregadas)`, true); }
       let fotoId = p.fotoId || null;
       if (fotoNueva) { if (fotoId) borrarFoto(fotoId).catch(() => {}); fotoId = fotoNueva; }
@@ -294,12 +295,7 @@ export function elegirDelInventario({ excluirConsignacion = null, yaElegidos = [
       for (const [key, v] of Object.entries(cant)) {
         const n = num(v); if (!(n > 0)) continue;
         const [pid, ...resto] = key.split('|'), talla = resto.length ? resto.join('|') : null;
-        const x = info[pid], pr = x.producto;
-        const { asignacion, faltante } = I.asignarFEFO(x, n, talla);
-        if (faltante > 0) { errores.push(`${pr.nombre}${talla ? ' talla ' + talla : ''}: solo hay ${n - faltante} disponibles`); continue; }
-        const costo = I.esComision(pr) || pr.costo === '' || pr.costo == null ? '' : Number(pr.costo);
-        for (const a of asignacion) filas.push({ productoId: pid, loteId: a.loteId, lote: a.lote, vence: a.vence, talla: a.talla || '', ...I.clasificacionDe(pr),
-          descripcion: pr.nombre + (a.talla ? ` (talla ${a.talla})` : '') + (a.lote ? ` (lote ${a.lote})` : ''), cantidad: a.cantidad, valorUnitario: Number(pr.precio || 0), costo, fotoId: pr.fotoId || null });
+        agregarFilasFEFO(info[pid], n, talla, filas, errores);
       }
       if (errores.length) return toast(errores.join('. '), true);
       if (!filas.length) return toast('Escribe la cantidad de al menos un producto', true);
@@ -447,4 +443,15 @@ export function recibirDePropietario(previo, despues) {
       cerrar(); toast(`${n} producto(s) registrados`); despues ? despues() : render();
     };
   }, { ancho: true });
+}
+
+/** Reparte n unidades de un producto por FEFO y agrega las filas de consignación/venta. */
+export function agregarFilasFEFO(x, n, talla, filas, errores) {
+  if (!x) { errores.push('El producto ya no está en el inventario'); return; }
+  const pr = x.producto, pid = pr.id;
+  const { asignacion, faltante } = I.asignarFEFO(x, n, talla);
+  if (faltante > 0) { errores.push(`${pr.nombre}${talla ? ' talla ' + talla : ''}: solo hay ${n - faltante} disponibles`); return; }
+  const costo = I.esComision(pr) || pr.costo === '' || pr.costo == null ? '' : Number(pr.costo);
+  for (const a of asignacion) filas.push({ productoId: pid, loteId: a.loteId, lote: a.lote, vence: a.vence, talla: a.talla || '', ...I.clasificacionDe(pr),
+    descripcion: pr.nombre + (a.talla ? ` (talla ${a.talla})` : '') + (a.lote ? ` (lote ${a.lote})` : ''), cantidad: a.cantidad, valorUnitario: Number(pr.precio || 0), costo, fotoId: pr.fotoId || null });
 }

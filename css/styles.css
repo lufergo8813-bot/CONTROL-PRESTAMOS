@@ -392,3 +392,6 @@ body.modo-cliente main { padding-bottom: 40px; }
 .art-tallas div span { border: 1.5px solid var(--lav); color: var(--lav-osc); border-radius: 10px; padding: 3px 12px; font-weight: 800; }
 .art-tallas div small { margin-left: 6px; color: var(--suave); font-weight: 700; }
 @media (prefers-reduced-motion: reduce) { .cat-card { transition: none; } }
+.cat-tag.oculto { top: auto; bottom: 10px; color: var(--suave); }
+.cat-cats { margin: -4px 0 14px; }
+body.modo-cliente .cat-cats { margin-top: 0; }

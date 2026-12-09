@@ -46,6 +46,11 @@
 - Los pagos a propietarios se guardan en la colección `pagos_propietarios` (solo administradora y socia; requiere schema.sql versión 6).
 - El rol Inventario puede registrar artículos con propietario existente pero no ve los nombres ni crea personas.
 
+## Catálogo general y pedidos (versión 2.9)
+- El catálogo general se publica como filas `vvcat:<producto>` en `vista_vendedor`, escritas solo por administradora/socia. Llevan foto, nombre, precio, categoría, tallas y si es usado; nunca cantidades, costos, propietarios ni comisiones (decisión: "Solo Disponible").
+- Los vendedores pueden leer una foto solo si una fila de catálogo vigente la referencia; al ocultar o agotar el producto la fila se marca borrada y la foto deja de ser visible.
+- Los pedidos son `reportes` con `tipo: 'pedido'`; el vendedor solo crea los suyos y solo en estado pendiente. No mueven inventario: la entrega se hace con una consignación normal (FEFO), que marca el pedido como atendido.
+
 ## Decisiones técnicas
 | Tema | Decisión | Alternativa |
 |---|---|---|

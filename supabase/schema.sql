@@ -1,5 +1,5 @@
 -- =====================================================================
--- Control de Préstamos: base de datos de sincronización (versión 7: usuarios, permisos, vendedores con catálogo, ventas directas y propietarios)
+-- Control de Préstamos: base de datos de sincronización (versión 8: usuarios, permisos, vendedores con catálogo general y pedidos, ventas directas y propietarios)
 -- Ejecutar en Supabase: SQL Editor > New query > pegar TODO > Run.
 -- Se puede ejecutar varias veces: no borra datos.
 -- La administradora es el PRIMER usuario creado en Authentication > Users.
@@ -16,6 +16,7 @@ create table if not exists public.registros (
   synced_at   timestamptz not null default now()
 );
 create index if not exists registros_user_synced_idx on public.registros (user_id, synced_at);
+create index if not exists registros_catalogo_foto_idx on public.registros ((data->>'fotoId')) where coleccion = 'vista_vendedor';
 create index if not exists registros_prestamo_idx on public.registros ((data->>'prestamoId'));
 
 alter table public.registros drop constraint if exists registros_coleccion_check;
@@ -89,8 +90,13 @@ declare
   pid text;
 begin
   if esp is null or p_owner is distinct from esp then return false; end if;
-  -- la vista del vendedor solo la escribe el servidor
+  -- vista del vendedor: las copias de consignaciones y ajustes las escribe el servidor;
+  -- el catálogo general (tipo 'catalogo') lo publican la administradora y la socia y lo leen los vendedores
   if p_coleccion = 'vista_vendedor' then
+    if p_data->>'tipo' = 'catalogo' then
+      if r in ('admin', 'socio') then return true; end if;
+      return r = 'vendedor' and not p_escribir and public.persona_de(auth.uid()) is not null;
+    end if;
     if p_escribir or r <> 'vendedor' then return false; end if;
     pid := public.persona_de(auth.uid());
     return p_data->>'tipo' = 'ajustes' or (pid is not null and p_data->>'personaId' = pid);
@@ -110,6 +116,9 @@ begin
     pid := public.persona_de(auth.uid());
     if pid is null then return false; end if;
     if p_coleccion = 'reportes' then
+      if p_data->>'tipo' = 'pedido' then -- pedidos de mercancía del catálogo general
+        return p_data->>'personaId' = pid and (not p_escribir or p_data->>'estado' = 'pendiente');
+      end if;
       return public.es_consignacion_de(p_data->>'prestamoId', pid, p_owner) and (not p_escribir or p_data->>'estado' = 'pendiente');
     end if;
     if p_escribir then return false; end if;
@@ -117,7 +126,9 @@ begin
     if p_coleccion = 'fotos' then
       return exists (select 1 from public.registros r2 where r2.user_id = p_owner and r2.coleccion = 'prestamos' and not r2.deleted
         and r2.data->>'clase' = 'consignacion' and r2.data->>'personaId' = pid
-        and r2.data->'productos' @> jsonb_build_array(jsonb_build_object('fotoId', p_id)));
+        and r2.data->'productos' @> jsonb_build_array(jsonb_build_object('fotoId', p_id)))
+        or exists (select 1 from public.registros r3 where r3.user_id = p_owner and r3.coleccion = 'vista_vendedor' and not r3.deleted
+        and r3.data->>'tipo' = 'catalogo' and r3.data->>'fotoId' = p_id);
     end if;
   end if;
   return false;

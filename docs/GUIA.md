@@ -119,6 +119,13 @@ La primera persona creada en Supabase es la **administradora**. Solo ella ve a t
 - **Mostrar a un cliente** deja solo el catálogo, sin menús ni cantidades ni deudas. En **Mi cuenta** está lo que debe, sus reportes y movimientos.
 - La administradora puede ver la app como cualquier vendedor en **Más → Ver como vendedor** (o desde Usuarios y dispositivos). Es solo una vista previa: no guarda reportes.
 
+### Catálogo general y pedidos (versión 2.9)
+- **Tú y tu socia:** Más → **Catálogo** (o Inventario → Ver catálogo). Muestra todo lo que hay en bodega con fotos grandes, cantidad disponible y cuánto hay en consignación, con filtro por categoría y **Mostrar a un cliente** (oculta cantidades).
+- **Vendedores:** su app tiene tres pestañas: **Lo que tengo** (su consignación), **Catálogo general** (todo lo disponible, sin cantidades, costos ni propietarios) y **Mi cuenta**.
+- **Ocultar un artículo** a los vendedores: ábrelo en el inventario y marca "Ocultar del catálogo de vendedores". Para apagar el catálogo general completo: Ajustes → Inventario.
+- **Pedir:** el vendedor toca un artículo del catálogo general → **Pedir** (cantidad, talla, nota). Te aparece en Inicio en "Pedidos de vendedores": **Entregar en consignación** (abre la consignación ya llena con la persona y los productos), **Atendido** o **No disponible** (con motivo). El vendedor ve el estado en Mi cuenta → Mis pedidos.
+- El catálogo general se publica solo desde la app de la administradora o la socia cada vez que cambia el inventario (requiere tener la sincronización activa).
+
 ### Vendedores (versión 2.4)
 1. El vendedor debe estar registrado en **Personas** (es la persona a quien le entrega la consignación).
 2. Cree su usuario en Supabase (Add user, Auto Confirm) y en la app → **Dar acceso** → rol **Vendedor** → elija la persona.

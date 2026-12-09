@@ -9,7 +9,12 @@ import { chipVence, diasAlerta } from './inventario-ui.js';
 
 export const TIPO_REPORTE = { venta: 'Venta', devolucion: 'Devolución' };
 export const reportesDe = id => S.listar('reportes').filter(r => r.prestamoId === id);
-export const reportesPendientes = () => S.listar('reportes').filter(r => r.estado === 'pendiente');
+export const reportesPendientes = () => S.listar('reportes').filter(r => r.estado === 'pendiente' && r.tipo !== 'pedido');
+export const pedidosPendientes = () => S.listar('reportes').filter(r => r.estado === 'pendiente' && r.tipo === 'pedido');
+/** Artículos del catálogo general publicado para los vendedores. */
+const articulosGenerales = () => S.listar('vista_vendedor').filter(v => v.tipo === 'catalogo')
+  .map(v => ({ productoId: v.productoId, nombre: v.nombre, precio: Number(v.precio || 0), fotoId: v.fotoId || null, usado: !!v.usado, categoria: v.categoria || '', tallasOrden: (v.tallas || []).map(t => [t, null]), total: null }))
+  .sort((a, b) => a.nombre.localeCompare(b.nombre));
 
 /** Igual que la copia del servidor (vista_vendedor): sin costo, notas, recordatorios ni datos de la persona. */
 function comoVendedor(p) {
@@ -62,12 +67,26 @@ export function vistaVendedor(opts = {}) {
   document.body.classList.toggle('modo-cliente', pestanaVend === 'catalogo' && modoCliente);
   const banner = preview ? `<div class="preview-bar"><span>${icon('persona')}<b>Vista previa como ${esc(persona(preview).nombre)}</b><small>Así ve la app este vendedor. Aquí no se guardan reportes.</small></span>
     <select id="pvPersona" aria-label="Ver como">${personasConConsignacion().map(x => `<option value="${x.id}" ${x.id === preview ? 'selected' : ''}>${esc(x.nombre)}</option>`).join('')}</select><a class="btn sm" href="#/mas">Salir</a></div>` : '';
-  const tabs = `<div class="tabs vend-tabs" role="tablist"><button data-vtab="catalogo" class="${pestanaVend === 'catalogo' ? 'on' : ''}">${icon('caja')}Catálogo</button><button data-vtab="cuenta" class="${pestanaVend === 'cuenta' ? 'on' : ''}">${icon('dinero')}Mi cuenta</button></div>`;
+  // En la vista previa, el catálogo general es el que se publicaría (calculado aquí mismo)
+  const generales = preview ? (S.ajustes().catalogoVendedores !== false ? (opts.generales || []) : []) : articulosGenerales();
+  if (pestanaVend === 'general' && !generales.length) pestanaVend = 'catalogo';
+  const tabs = `<div class="tabs vend-tabs" role="tablist"><button data-vtab="catalogo" class="${pestanaVend === 'catalogo' ? 'on' : ''}">${icon('caja')}Lo que tengo</button>${generales.length ? `<button data-vtab="general" class="${pestanaVend === 'general' ? 'on' : ''}">${icon('lista')}Catálogo general</button>` : ''}<button data-vtab="cuenta" class="${pestanaVend === 'cuenta' ? 'on' : ''}">${icon('dinero')}Mi cuenta</button></div>`;
   const enlazar = () => {
     qa('[data-vtab]').forEach(b => (b.onclick = () => { pestanaVend = b.dataset.vtab; modoCliente = false; repintar(); }));
     q('#pvPersona')?.addEventListener('change', e => { location.hash = '#/ver-vendedor/' + e.target.value; });
   };
-  if (pestanaVend === 'catalogo') { catalogo(lista.filter(x => x.e.estado !== 'pagado' || x.enPoder > 0), { banner, tabs, nombre, preview, repintar }); enlazar(); return; }
+  const primer = nombre ? esc(nombre.split(' ')[0]) + ', estos' : 'Estos';
+  if (pestanaVend === 'catalogo') {
+    const asignados = lista.filter(x => x.e.estado !== 'pagado' || x.enPoder > 0);
+    vistaCatalogo({ arts: articulosCatalogo(asignados), banner, tabs, repintar, titulo: 'Lo que tengo', intro: `${primer} son los artículos que tienes para vender. Toca uno para verlo en grande.`, mostrarCantidad: true,
+      vacioTxt: asignados.length ? 'Ya vendiste o devolviste toda la mercancía. ¡Buen trabajo!' : `Todavía no tienes mercancía asignada.${generales.length ? ' Mira el catálogo general y pide lo que necesites.' : ''}` });
+    enlazar(); return;
+  }
+  if (pestanaVend === 'general') {
+    vistaCatalogo({ arts: generales, banner, tabs, repintar, titulo: 'Catálogo general', intro: 'Toda la mercancía disponible. Si un cliente quiere algo que no tienes, tócalo y pídelo.', mostrarCantidad: false,
+      pedir: a => (preview ? toast('Es una vista previa: el vendedor pide desde su propia app', true) : dialogoPedido(a)) });
+    enlazar(); return;
+  }
   $app.innerHTML = `${banner}<div class="cabecera"><div><h1>${nombre ? 'Hola, ' + esc(nombre.split(' ')[0]) : 'Mi mercancía'}</h1><p>Lo que tienes en consignación. Reporta aquí lo que vendas o devuelvas.</p></div></div>${tabs}
     ${lista.length ? `<div class="mosaico" style="margin-top:0">
       <div class="tile t-lav"><div class="et">${icon('caja')}En tu poder</div><div class="val">${sum(x => x.enPoder)} und.</div><small>${money(sum(x => x.valorPoder))}</small></div>
@@ -77,6 +96,7 @@ export function vistaVendedor(opts = {}) {
     </div>` : ''}
     ${activas.length ? activas.map(tarjeta).join('') : `<div class="panel">${vacio('billetera', lista.length ? 'No tienes mercancía pendiente. ¡Todo al día!' : 'Todavía no tienes mercancía asignada. Cuando te entreguen productos en consignación, aparecerán aquí después de sincronizar.')}</div>`}
     ${terminadas.length ? `<details class="panel" style="margin-top:14px"><summary><b>Consignaciones terminadas (${terminadas.length})</b></summary>${terminadas.map(tarjeta).join('')}</details>` : ''}
+    ${misPedidosHTML(preview)}
     <p class="hint">Lo que reportas queda <b>por confirmar</b> hasta que la administradora reciba el dinero o los productos. Solo entonces se descuenta de lo que debes.</p>`;
   pintarMinis($app); enlazar();
   $app.onclick = async e => {
@@ -85,7 +105,7 @@ export function vistaVendedor(opts = {}) {
     if (b) return dialogoReporte(lista.find(x => x.p.id === b.dataset.id), b.dataset.rep);
     const an = e.target.closest('[data-anular]');
     if (an && preview) return toast('Es una vista previa: no se cambian reportes', true);
-    if (an && await confirmar('Se anulará este reporte. Podrás hacerlo de nuevo si te equivocaste.', 'Anular reporte')) { S.borrar('reportes', an.dataset.anular); toast('Reporte anulado'); repintar(); }
+    if (an && await confirmar('Se anulará. Podrás hacerlo de nuevo si te equivocaste.', 'Anular')) { S.borrar('reportes', an.dataset.anular); toast('Anulado'); repintar(); }
   };
 }
 
@@ -155,12 +175,13 @@ export function bloqueReportes(p, { confirmar: alConfirmar, rechazar: alRechazar
 /** Pide el motivo y marca el reporte como no aceptado. */
 export function rechazarReporte(id, despues) {
   const r = S.obtener('reportes', id); if (!r) return;
-  modal(`<h2>No aceptar el reporte</h2><p class="muted">El vendedor verá el motivo en su app.</p>
-    <label for="motivo">Motivo</label><input id="motivo" placeholder="Ej.: no he recibido la transferencia">
+  const ped = r.tipo === 'pedido';
+  modal(`<h2>${ped ? 'Pedido no disponible' : 'No aceptar el reporte'}</h2><p class="muted">El vendedor verá el motivo en su app.</p>
+    <label for="motivo">Motivo</label><input id="motivo" placeholder="${ped ? 'Ej.: ya no queda en esa talla' : 'Ej.: no he recibido la transferencia'}">
     <div class="acciones"><button class="btn dan" id="rechOk">No aceptar</button><button class="btn ghost" data-cerrar>Cancelar</button></div>`, (box, cerrar) => {
     q('#rechOk', box).onclick = () => {
       S.guardar('reportes', { ...r, estado: 'rechazado', motivo: q('#motivo', box).value.trim(), revisadoEn: new Date().toISOString() });
-      cerrar(); toast('Reporte no aceptado'); despues?.();
+      cerrar(); toast(ped ? 'Pedido marcado como no disponible' : 'Reporte no aceptado'); despues?.();
     };
   });
 }
@@ -205,28 +226,41 @@ const iniciales = n => esc(String(n).split(/\s+/).slice(0, 2).map(w => w[0] || '
 const tonos = ['#e9e5ff', '#ffe3d3', '#d4f2e6', '#dceaff', '#fcd9e4', '#fff2c9'];
 const tono = n => tonos[[...String(n)].reduce((s, c) => s + c.charCodeAt(0), 0) % tonos.length];
 
-function catalogo(lista, { banner, tabs, nombre, preview, repintar }) {
-  const todos = articulosCatalogo(lista);
+let catFiltro = '';
+/**
+ * Catálogo visual (fotos grandes, modo cliente, buscar, categorías y compartir).
+ * arts: [{ nombre, precio, fotoId, usado, categoria, tallasOrden: [[talla, n|null]], total|null, enConsignacion? }]
+ */
+export function vistaCatalogo({ arts: todos, banner = '', tabs = '', repintar, titulo = 'Catálogo', intro = '', mostrarCantidad = true, pedir = null, vacioTxt = 'No hay artículos disponibles.', volver = '' }) {
+  document.body.classList.toggle('modo-cliente', modoCliente);
   const filtro = buscarCat.trim().toLowerCase();
-  const arts = filtro ? todos.filter(a => a.nombre.toLowerCase().includes(filtro) || Object.keys(a.tallas).some(t => t.toLowerCase() === filtro)) : todos;
+  const cats = [...new Set(todos.map(a => a.categoria).filter(Boolean))].sort((a, b) => a.localeCompare(b));
+  if (catFiltro && !cats.includes(catFiltro)) catFiltro = '';
+  const arts = todos.filter(a => (!catFiltro || a.categoria === catFiltro) && (!filtro || a.nombre.toLowerCase().includes(filtro) || a.tallasOrden.some(([t]) => String(t).toLowerCase() === filtro)));
+  const verCant = mostrarCantidad && !modoCliente;
+  $app.onclick = null;
   $app.innerHTML = `${modoCliente ? '' : banner}
     ${modoCliente ? `<div class="cat-cliente-top"><div><div class="cat-marca">${esc(S.ajustes().prestamistaNombre || 'Catálogo')}</div><div class="muted">${todos.length} artículo(s) disponibles</div></div><button class="btn sm" id="salirCliente">${icon('atras')}Salir</button></div>`
-      : `<div class="cabecera"><div><h1>Catálogo</h1><p>${nombre ? esc(nombre.split(' ')[0]) + ', estos' : 'Estos'} son los artículos que tienes para vender. Toca uno para verlo en grande.</p></div></div>${tabs}`}
+      : `${volver}<div class="cabecera"><div><h1>${esc(titulo)}</h1><p>${esc(intro)}</p></div></div>${tabs}`}
     ${todos.length ? `<div class="cat-barra">
         <label class="cat-buscar">${icon('buscar')}<input id="catBuscar" type="search" placeholder="Buscar artículo o talla" value="${esc(buscarCat)}" aria-label="Buscar en el catálogo"></label>
         ${modoCliente ? '' : `<button class="btn pri" id="modoCliente">${icon('persona')}Mostrar a un cliente</button>`}</div>
+      ${cats.length > 1 ? `<div class="filtros cat-cats"><button data-catf="" class="${!catFiltro ? 'on' : ''}">Todo</button>${cats.map(c => `<button data-catf="${esc(c)}" class="${catFiltro === c ? 'on' : ''}">${esc(c)}</button>`).join('')}</div>` : ''}
       ${arts.length ? `<div class="cat-grid">${arts.map((a, i) => `<button class="cat-card" data-art="${i}" aria-label="${esc(a.nombre)}, ${esc(money(a.precio))}">
-          <span class="cat-foto" style="--tono:${tono(a.nombre)}">${a.fotoId ? `<img data-grande-foto="${esc(a.fotoId)}" alt="" loading="lazy" hidden>` : ''}<span class="cat-ini">${iniciales(a.nombre)}</span>${a.usado ? '<span class="cat-tag">Usado</span>' : ''}</span>
+          <span class="cat-foto" style="--tono:${tono(a.nombre)}">${a.fotoId ? `<img data-grande-foto="${esc(a.fotoId)}" alt="" loading="lazy" hidden>` : ''}<span class="cat-ini">${iniciales(a.nombre)}</span>${a.usado ? '<span class="cat-tag">Usado</span>' : ''}${a.oculto && !modoCliente ? '<span class="cat-tag oculto">Oculto a vendedores</span>' : ''}</span>
           <span class="cat-info"><span class="cat-nombre">${esc(a.nombre)}</span><span class="cat-precio">${money(a.precio)}</span>
             ${a.tallasOrden.length ? `<span class="cat-tallas">${a.tallasOrden.map(([t]) => `<span>${esc(t)}</span>`).join('')}</span>` : ''}
-            ${modoCliente ? '' : `<span class="cat-disp">${a.total} disponible(s)</span>`}</span></button>`).join('')}</div>`
+            ${verCant && a.total != null ? `<span class="cat-disp">${a.total} disponible(s)${a.enConsignacion ? ` · ${a.enConsignacion} en consignación` : ''}</span>` : ''}</span></button>`).join('')}</div>`
         : '<p class="muted" style="text-align:center;margin:30px 0">No hay artículos con esa búsqueda.</p>'}`
-      : `<div class="panel">${vacio('caja', lista.length ? 'Ya vendiste o devolviste toda la mercancía. ¡Buen trabajo!' : 'Todavía no tienes mercancía asignada. Cuando te entreguen productos en consignación, aparecerán aquí después de sincronizar.')}</div>`}`;
+      : `<div class="panel">${vacio('caja', vacioTxt)}</div>`}`;
   pintarGrandes($app);
   q('#catBuscar')?.addEventListener('input', e => { buscarCat = e.target.value; const pos = e.target.selectionStart; repintar(); const inp = q('#catBuscar'); if (inp) { inp.focus(); inp.setSelectionRange(pos, pos); } });
   q('#modoCliente')?.addEventListener('click', () => { modoCliente = true; repintar(); window.scrollTo(0, 0); });
   q('#salirCliente')?.addEventListener('click', () => { modoCliente = false; repintar(); });
-  $app.onclick = e => { const c = e.target.closest('[data-art]'); if (c) verArticulo(arts, +c.dataset.art, { cliente: modoCliente, preview }); };
+  $app.onclick = e => {
+    const f = e.target.closest('[data-catf]'); if (f) { catFiltro = f.dataset.catf; return repintar(); }
+    const c = e.target.closest('[data-art]'); if (c) verArticulo(arts, +c.dataset.art, { cliente: modoCliente, mostrarCantidad: verCant, pedir: modoCliente ? null : pedir });
+  };
 }
 
 async function pintarGrandes(root) {
@@ -237,7 +271,7 @@ async function pintarGrandes(root) {
 }
 
 /** Artículo en grande, con flechas y deslizamiento para pasar al siguiente, y opción de compartir. */
-function verArticulo(arts, i0, { cliente }) {
+function verArticulo(arts, i0, { cliente, mostrarCantidad = !cliente, pedir = null }) {
   let i = i0;
   modal('<div id="artVista"></div>', async box => {
     const vista = q('#artVista', box);
@@ -247,13 +281,14 @@ function verArticulo(arts, i0, { cliente }) {
           ${arts.length > 1 ? `<button class="art-nav izq" id="artAnt" aria-label="Anterior">‹</button><button class="art-nav der" id="artSig" aria-label="Siguiente">›</button>` : ''}
           <button class="art-cerrar" data-cerrar aria-label="Cerrar">×</button></div>
         <div class="art-info">${a.usado ? '<span class="cat-tag estatico">Usado</span>' : ''}<h2>${esc(a.nombre)}</h2><div class="art-precio">${money(a.precio)}</div>
-          ${a.tallasOrden.length ? `<div class="art-tallas"><span class="muted">Tallas disponibles</span><div>${a.tallasOrden.map(([t, n]) => `<span>${esc(t)}${cliente ? '' : `<small>${n}</small>`}</span>`).join('')}</div></div>` : ''}
-          ${cliente ? '' : `<p class="muted">${a.total} disponible(s)${a.vence ? ' · vence ' + F(a.vence) : ''}</p>`}
-          <div class="acciones"><button class="btn pri" id="artCompartir">${icon('correo')}Compartir</button>${arts.length > 1 ? `<span class="muted">${i + 1} de ${arts.length}</span>` : ''}</div></div>`;
+          ${a.tallasOrden.length ? `<div class="art-tallas"><span class="muted">Tallas disponibles</span><div>${a.tallasOrden.map(([t, n]) => `<span>${esc(t)}${mostrarCantidad && n != null ? `<small>${n}</small>` : ''}</span>`).join('')}</div></div>` : ''}
+          ${mostrarCantidad && a.total != null ? `<p class="muted">${a.total} disponible(s)${a.vence ? ' · vence ' + F(a.vence) : ''}</p>` : !cliente && a.total == null ? '<p class="muted">Disponible</p>' : ''}
+          <div class="acciones">${pedir ? `<button class="btn pri" id="artPedir">${icon('mas')}Pedir</button>` : ''}<button class="btn ${pedir ? '' : 'pri'}" id="artCompartir">${icon('correo')}Compartir</button>${arts.length > 1 ? `<span class="muted">${i + 1} de ${arts.length}</span>` : ''}</div></div>`;
       if (a.fotoId) { const f = await obtenerFoto(a.fotoId); const img = q('#artImg', box); if (f && img) { img.src = f.img || f.mini; img.hidden = false; img.parentElement.classList.add('con-foto'); } }
       q('#artAnt', box)?.addEventListener('click', () => mover(-1));
       q('#artSig', box)?.addEventListener('click', () => mover(1));
       q('#artCompartir', box).onclick = () => compartir(a);
+      q('#artPedir', box)?.addEventListener('click', () => pedir(a));
     };
     const mover = d => { i = (i + d + arts.length) % arts.length; pintar(); };
     let x0 = null;
@@ -277,4 +312,48 @@ async function compartir(a) {
     if (navigator.share) return await navigator.share({ text: texto, title: a.nombre });
     await navigator.clipboard.writeText(texto); toast('Texto copiado. Pégalo en WhatsApp junto con la foto.');
   } catch (e) { if (e?.name !== 'AbortError') toast('No se pudo compartir desde este dispositivo', true); }
+}
+
+// ---------- Pedidos del catálogo general ----------
+function dialogoPedido(a) {
+  modal(`<h2>Pedir ${esc(a.nombre)}</h2><p class="muted" style="margin-top:-6px">${money(a.precio)} c/u. La administradora te confirmará si te lo entrega.</p>
+    <form id="fped" novalidate><div class="f2"><div><label for="pdCant">Cantidad</label><input id="pdCant" type="number" min="1" step="1" inputmode="numeric" value="1"></div>
+      ${a.tallasOrden.length ? `<div><label for="pdTalla">Talla</label><select id="pdTalla">${a.tallasOrden.map(([t]) => `<option>${esc(t)}</option>`).join('')}</select></div>` : ''}</div>
+      <label for="pdNota">Nota <span class="muted">(opcional)</span></label><input id="pdNota" placeholder="Ej.: es para una clienta, lo necesito el viernes">
+      <div class="acciones"><button class="btn pri">${icon('check')}Enviar pedido</button><button type="button" class="btn ghost" data-cerrar>Cancelar</button></div></form>`, (box, cerrar) => {
+    q('#fped', box).onsubmit = ev => {
+      ev.preventDefault();
+      const cantidad = Math.floor(num(q('#pdCant', box).value));
+      if (!(cantidad > 0)) return toast('Escribe la cantidad', true);
+      S.guardar('reportes', { tipo: 'pedido', personaId: S.syncCfg().persona || '', productoId: a.productoId, nombre: a.nombre, precio: a.precio, fotoId: a.fotoId || null,
+        talla: q('#pdTalla', box)?.value || '', cantidad, nota: q('#pdNota', box).value.trim(), estado: 'pendiente', fecha: C.hoyISO(), autor: S.syncCfg().session?.email || '' });
+      cerrar(); toast('Pedido enviado. Lo verás en Mi cuenta.');
+    };
+  });
+}
+const chipPedido = r => r.estado === 'confirmado' ? '<span class="chip ok">Atendido</span>' : r.estado === 'rechazado' ? '<span class="chip bad">No disponible</span>' : '<span class="chip warn">Pendiente</span>';
+function misPedidosHTML(preview) {
+  const ps = S.listar('reportes').filter(r => r.tipo === 'pedido' && (!preview || r.personaId === preview)).sort((a, b) => String(b.creado).localeCompare(String(a.creado)));
+  if (!ps.length) return '';
+  return `<h2>Mis pedidos</h2><div class="lista">${ps.map(r => `<div class="fila"><div class="cuerpo"><div class="t1">${esc(r.nombre)}${r.talla ? ` · talla ${esc(r.talla)}` : ''} × ${r.cantidad}</div>
+    <div class="t2">${Fc(r.fecha)}${r.nota ? ' · ' + esc(r.nota) : ''}${r.estado === 'rechazado' && r.motivo ? `<br><b>Motivo:</b> ${esc(r.motivo)}` : ''}</div></div>
+    <div class="lado">${chipPedido(r)}${r.estado === 'pendiente' && !preview ? `<button class="btn sm ghost" data-anular="${r.id}">Anular</button>` : ''}</div></div>`).join('')}</div>`;
+}
+
+/** Tarjeta de inicio con los pedidos de vendedores (administradora y socia). */
+export function avisoPedidosInicio() {
+  const ps = pedidosPendientes(); if (!ps.length) return '';
+  return `<h2>Pedidos de vendedores</h2><div class="lista">${ps.map(r => `<div class="fila"><div class="cuerpo"><div class="t1">${esc(persona(r.personaId).nombre)} pide ${esc(r.nombre)}${r.talla ? ` (talla ${esc(r.talla)})` : ''} × ${r.cantidad}</div>
+    <div class="t2">${Fc(r.fecha)}${r.nota ? ' · “' + esc(r.nota) + '”' : ''}</div></div>
+    <div class="acc-rep"><button class="btn sm pri" data-ped-entregar="${r.id}">${icon('caja')}Entregar en consignación</button><button class="btn sm" data-ped-ok="${r.id}">Atendido</button><button class="btn sm ghost" data-ped-no="${r.id}">No disponible</button></div></div>`).join('')}</div>`;
+}
+/** Acciones de los pedidos en Inicio. */
+export function enlazarPedidos(repintar) {
+  qa('[data-ped-ok]').forEach(b => (b.onclick = () => { const r = S.obtener('reportes', b.dataset.pedOk); S.guardar('reportes', { ...r, estado: 'confirmado', revisadoEn: new Date().toISOString() }); toast('Pedido marcado como atendido'); repintar(); }));
+  qa('[data-ped-no]').forEach(b => (b.onclick = () => rechazarReporte(b.dataset.pedNo, repintar)));
+  qa('[data-ped-entregar]').forEach(b => (b.onclick = () => {
+    const r = S.obtener('reportes', b.dataset.pedEntregar);
+    sessionStorage.setItem('prefillConsignacion', JSON.stringify({ personaId: r.personaId, productoId: r.productoId, talla: r.talla || null, cantidad: r.cantidad, pedidoId: r.id }));
+    location.hash = '#/nueva-consignacion';
+  }));
 }

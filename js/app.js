@@ -18,7 +18,8 @@ import { vistaAuditoria } from './auditoria.js';
 import { dialogoCarga } from './plantilla-ui.js';
 import { formVenta, esVenta, tablaVenta, gananciaVenta } from './venta.js';
 import { vistaPropietarios } from './propietarios-ui.js';
-import { vistaVendedor, bloqueReportes, rechazarReporte, avisoReportesInicio, personasConConsignacion } from './vendedor.js';
+import { vistaVendedor, vistaCatalogo, bloqueReportes, rechazarReporte, avisoReportesInicio, avisoPedidosInicio, enlazarPedidos, personasConConsignacion } from './vendedor.js';
+import { articulosInventario, programarPublicacion } from './catalogo.js';
 import { infoInventario } from './excel.js';
 import * as INV from './inventario.js';
 import { sincronizarAgenda, programarAgenda, estadoLocal } from './recordatorios.js';
@@ -60,7 +61,7 @@ function elegirNuevo() {
 }
 
 const rutas = { '': inicio, cartera, prestamos: cartera, nuevo: () => formPrestamo(), 'nueva-consignacion': () => formConsignacion(), 'nueva-venta': () => formVenta(), editar: id => { const x = S.obtener('prestamos', id) || {}; return esCons(x) ? formConsignacion(id) : esVenta(x) ? formVenta(id) : formPrestamo(id); },
-  prestamo: detalle, personas, cuentas, ajustes: vistaAjustes, mas, informes: vistaInformes, inventario: vistaInventario, propietarios: () => vistaPropietarios(), 'ver-vendedor': id => (id ? vistaVendedor({ preview: id }) : elegirVistaVendedor()), auditoria: vistaAuditoria, vendedor: () => vistaVendedor() };
+  prestamo: detalle, personas, cuentas, ajustes: vistaAjustes, mas, informes: vistaInformes, inventario: vistaInventario, propietarios: () => vistaPropietarios(), 'ver-vendedor': id => (id ? vistaVendedor({ preview: id, generales: articulosInventario({ conCantidad: false, paraVendedores: true }) }) : elegirVistaVendedor()), catalogo: () => vistaCatalogoAdmin(), auditoria: vistaAuditoria, vendedor: () => vistaVendedor() };
 function pintar() {
   let [r, id] = location.hash.replace(/^#\/?/, '').split('#')[0].split('/');
   $app.onclick = null;
@@ -70,7 +71,7 @@ function pintar() {
   if (rolActual === 'sin_acceso') return vistaSinAcceso();
   if (rolActual === 'vendedor' && !['vendedor', 'ajustes'].includes(r)) { r = 'vendedor'; id = undefined; if (location.hash !== '#/vendedor') history.replaceState(null, '', '#/vendedor'); }
   if (rolActual === 'inventario' && !['inventario', 'auditoria', 'ajustes'].includes(r)) { r = 'inventario'; id = undefined; if (location.hash !== '#/inventario') history.replaceState(null, '', '#/inventario'); }
-  const activa = ['inventario', 'vendedor'].includes(rolActual) ? r : { cuentas: 'mas', ajustes: 'mas', inventario: 'mas', propietarios: 'mas', 'ver-vendedor': 'mas', auditoria: 'mas', prestamo: 'cartera', prestamos: 'cartera', editar: 'nuevo', 'nueva-consignacion': 'nuevo', 'nueva-venta': 'nuevo' }[r] ?? r;
+  const activa = ['inventario', 'vendedor'].includes(rolActual) ? r : { cuentas: 'mas', ajustes: 'mas', inventario: 'mas', propietarios: 'mas', 'ver-vendedor': 'mas', catalogo: 'mas', auditoria: 'mas', prestamo: 'cartera', prestamos: 'cartera', editar: 'nuevo', 'nueva-consignacion': 'nuevo', 'nueva-venta': 'nuevo' }[r] ?? r;
   qa('#nav a').forEach(a => a.classList.toggle('on', a.dataset.r === (activa || '')));
   (rutas[r] || inicio)(id ? decodeURIComponent(id) : undefined);
 }
@@ -78,7 +79,7 @@ setRender(pintar);
 window.addEventListener('hashchange', () => { cerrarModal(); pintar(); window.scrollTo(0, 0); });
 let renderPend;
 S.onChange(() => {
-  aplicarUsura(); pintarSync(); programarAgenda();
+  aplicarUsura(); pintarSync(); programarAgenda(); programarPublicacion();
   clearTimeout(renderPend);
   renderPend = setTimeout(() => { if (!q('[data-edit]') && q('#modal').hidden) pintar(); }, 200);
 });
@@ -114,6 +115,7 @@ function inicio() {
   $app.innerHTML = `
     <div class="cabecera"><div><h1>${h < 12 ? 'Buenos días' : h < 19 ? 'Buenas tardes' : 'Buenas noches'}${nombre ? ', ' + esc(nombre) : ''}</h1><p>Así va tu cartera hoy.</p></div></div>
     ${!u.registrada ? `<div class="alerta">No está registrada la tasa de usura de ${esc(mesTexto(u.mes))}. <a href="#/ajustes">Actualízala en Ajustes</a> para calcular bien la mora.</div>` : ''}
+    ${avisoPedidosInicio()}
     ${!ests.length ? `<div class="panel">${vacio('billetera', 'Aún no has registrado préstamos ni consignaciones. Empieza por el primero.', `<button class="btn pri" id="empezar">${icon('mas')}Registrar</button>`)}
       ${!a.prestamistaNombre && !prestamistas().length ? '<div class="info">Consejo: en <a href="#/ajustes">Ajustes</a> escribe tus datos y quién presta, para que aparezcan en los PDF y pagarés.</div>' : ''}</div>` : `
     <section class="hero">
@@ -138,6 +140,7 @@ function inicio() {
       : '<div class="lista"><div class="fila"><div class="cuerpo t2">No hay cuotas en los próximos 30 días.</div></div></div>'}`}`;
   q('#empezar')?.addEventListener('click', elegirNuevo);
   q('#avisoVenc')?.addEventListener('click', verPorVencer);
+  enlazarPedidos(pintar);
 }
 
 // ---------- CARTERA ----------
@@ -447,7 +450,7 @@ function cuentas() {
 }
 
 function mas() {
-  const tiles = [['#/inventario', 'lista', 't-durazno', 'Inventario de mercancía', 'Productos con foto, lotes, vencimientos y Excel'], ['#/auditoria', 'check', 't-menta', 'Auditoría de inventario', 'Muestra aleatoria AQL, conteo físico e historial'], ['#/informes', 'calendario', 't-cielo', 'Informes', 'Flujo de caja y personas en mora'], ['#/ver-vendedor', 'persona', 't-rosa', 'Ver como vendedor', 'Catálogo y cuenta tal como los ve cada vendedor'], ['#/ajustes', 'ajustes', 't-lav', 'Ajustes', 'Tus datos, quién presta, tasa de usura, correo'], ['#/cuentas', 'banco', 't-menta', 'Mis cuentas', 'Bancos, billeteras y efectivo'], ['#/ajustes#recordatorios', 'correo', 't-mant', 'Recordatorios', 'Envío automático antes de cada pago']];
+  const tiles = [['#/catalogo', 'caja', 't-rosa', 'Catálogo', 'Toda la mercancía disponible con fotos grandes, para mostrar a clientes'], ['#/inventario', 'lista', 't-durazno', 'Inventario de mercancía', 'Productos con foto, lotes, vencimientos y Excel'], ['#/auditoria', 'check', 't-menta', 'Auditoría de inventario', 'Muestra aleatoria AQL, conteo físico e historial'], ['#/informes', 'calendario', 't-cielo', 'Informes', 'Flujo de caja y personas en mora'], ['#/ver-vendedor', 'persona', 't-rosa', 'Ver como vendedor', 'Catálogo y cuenta tal como los ve cada vendedor'], ['#/ajustes', 'ajustes', 't-lav', 'Ajustes', 'Tus datos, quién presta, tasa de usura, correo'], ['#/cuentas', 'banco', 't-menta', 'Mis cuentas', 'Bancos, billeteras y efectivo'], ['#/ajustes#recordatorios', 'correo', 't-mant', 'Recordatorios', 'Envío automático antes de cada pago']];
   $app.innerHTML = `<div class="cabecera"><div><h1>Más</h1></div></div><div class="opciones">${tiles.map(([h, ic, t, ti, de]) => `<a class="opcion" href="${h}"><span class="ic ${t}">${icon(ic)}</span><span><b>${ti}</b><small>${de}</small></span></a>`).join('')}</div>`;
 }
 
@@ -486,7 +489,9 @@ function vistaAjustes() {
       return sec('lista', 'durazno', 'Inventario de mercancía', `<p class="muted">Productos con foto, referencia, código de barras, costo, precio y lotes con vencimiento. Al registrar una consignación eliges los productos de aquí.</p>
       <div class="linea-res"><span>Productos</span><span>${inf.length}</span></div><div class="linea-res"><span>Unidades en bodega</span><span>${und}</span></div><div class="linea-res"><span>Unidades en consignación</span><span>${cons}</span></div>
       <div class="f2"><div><label for="aVen">Avisar vencimientos con (días de anticipación)</label><input id="aVen" name="diasAlertaVencimiento" type="number" min="1" max="365" value="${esc(a.diasAlertaVencimiento ?? 30)}"></div></div>
-      <div class="acciones"><a class="btn pri" href="#/inventario">${icon('lista')}Abrir inventario</a><button class="btn" id="ajCarga">${icon('mas')}Cargar en bloque</button><a class="btn" href="#/auditoria">${icon('check')}Auditoría</a></div>`, 'inventario'); })()}
+      <div class="acciones"><a class="btn pri" href="#/inventario">${icon('lista')}Abrir inventario</a><button class="btn" id="ajCarga">${icon('mas')}Cargar en bloque</button><a class="btn" href="#/auditoria">${icon('check')}Auditoría</a><a class="btn" href="#/catalogo">${icon('caja')}Ver catálogo</a></div>
+      <label class="check" style="margin-top:12px"><input type="checkbox" name="catalogoVendedores" ${a.catalogoVendedores !== false ? 'checked' : ''}> Los vendedores ven el catálogo general (todo lo disponible) y pueden pedir artículos</label>
+      <p class="hint">Solo ven foto, nombre, precio y tallas; no ven cantidades, costos ni propietarios. Para ocultar un artículo, ábrelo en el inventario y marca "Ocultar del catálogo de vendedores".</p>`, 'inventario'); })()}
     ${sec('correo', 'cielo', 'Correo para enviar los PDF', `<p class="muted">Los correos salen desde la cuenta de Gmail dedicada donde publicaste el servicio.</p>
       <label for="aUrl">Dirección del servicio</label><input id="aUrl" name="mailerUrl" value="${esc(a.mailerUrl)}" placeholder="https://script.google.com/macros/s/…/exec">
       <label for="aTok">Clave secreta (token)</label><input id="aTok" name="mailerToken" type="password" value="${esc(a.mailerToken)}">
@@ -519,7 +524,7 @@ function vistaAjustes() {
   ${S.rol() === 'admin' ? sec('personas', 'lav-cl', 'Usuarios y dispositivos', '<div id="usuariosCont"></div>', 'usuarios') : ''}
   ${sec('respaldo', 'mant', 'Copia de seguridad', `<p class="muted">Descarga una copia de tus datos de vez en cuando. Al importar, se combinan con los actuales; no se borra nada.</p>
     <div class="acciones"><button class="btn" id="exp">${icon('respaldo')}Descargar copia</button><label class="btn" style="margin:0">Importar copia<input type="file" id="imp" accept=".json,application/json" hidden></label></div>`)}
-  <p class="muted" style="text-align:center">Versión 2.8.1. En este dispositivo: ${S.listar('prestamos').length} operaciones y ${S.listar('abonos').length} movimientos.</p>`;
+  <p class="muted" style="text-align:center">Versión 2.9. En este dispositivo: ${S.listar('prestamos').length} operaciones y ${S.listar('abonos').length} movimientos.</p>`;
 
   if (location.hash.includes('#recordatorios')) setTimeout(() => q('#recordatorios')?.scrollIntoView(), 50);
   // Los ajustes se guardan solos al cambiar cada campo (y también con el botón).
@@ -530,6 +535,7 @@ function vistaAjustes() {
     d.diasRecordatorio = Math.max(0, parseInt(d.diasRecordatorio || 3, 10) || 0);
     d.diasAlertaVencimiento = Math.max(1, parseInt(d.diasAlertaVencimiento || 30, 10) || 30);
     d.recordatoriosActivos = !!fa.recordatoriosActivos.checked;
+    if (fa.catalogoVendedores) d.catalogoVendedores = !!fa.catalogoVendedores.checked;
     d.moneda = (d.moneda || 'COP').toUpperCase();
     d.mailerUrl = d.mailerUrl.replace(/\s+/g, '');
     d.mailerToken = d.mailerToken.replace(/\s+/g, '');
@@ -626,4 +632,14 @@ function elegirVistaVendedor() {
     <div class="cabecera"><div><h1>Ver como vendedor</h1><p>Elige a quién le entregaste mercancía para ver su app tal como la ve: el catálogo para clientes y su cuenta.</p></div></div>
     ${ps.length ? `<div class="lista">${ps.map(x => `<a class="fila" href="#/ver-vendedor/${x.id}">${avatar(x.nombre)}<div class="cuerpo"><div class="t1">${esc(x.nombre)}</div><div class="t2">${x.n} consignación(es)</div></div><div class="lado">Ver</div></a>`).join('')}</div>`
       : `<div class="panel">${vacio('caja', 'Todavía no has entregado mercancía en consignación. Cuando lo hagas, podrás ver aquí cómo la ve cada vendedor.')}</div>`}`;
+}
+
+// ---------- CATÁLOGO (administradora y socia) ----------
+function vistaCatalogoAdmin() {
+  const repintar = () => vistaCatalogoAdmin();
+  const arts = articulosInventario({ conCantidad: true });
+  const ocultos = arts.filter(a => a.oculto).length;
+  vistaCatalogo({ arts, repintar, titulo: 'Catálogo', mostrarCantidad: true,
+    intro: `Toda la mercancía disponible en bodega. Toca un artículo para verlo en grande o compartirlo.${ocultos ? ` ${ocultos} artículo(s) están ocultos a los vendedores.` : ''}`,
+    vacioTxt: 'No hay mercancía disponible en bodega. Registra productos en el inventario.'});
 }
