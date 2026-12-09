@@ -18,7 +18,7 @@ import { vistaAuditoria } from './auditoria.js';
 import { dialogoCarga } from './plantilla-ui.js';
 import { formVenta, esVenta, tablaVenta, gananciaVenta } from './venta.js';
 import { vistaPropietarios } from './propietarios-ui.js';
-import { vistaVendedor, bloqueReportes, rechazarReporte, avisoReportesInicio } from './vendedor.js';
+import { vistaVendedor, bloqueReportes, rechazarReporte, avisoReportesInicio, personasConConsignacion } from './vendedor.js';
 import { infoInventario } from './excel.js';
 import * as INV from './inventario.js';
 import { sincronizarAgenda, programarAgenda, estadoLocal } from './recordatorios.js';
@@ -60,16 +60,17 @@ function elegirNuevo() {
 }
 
 const rutas = { '': inicio, cartera, prestamos: cartera, nuevo: () => formPrestamo(), 'nueva-consignacion': () => formConsignacion(), 'nueva-venta': () => formVenta(), editar: id => { const x = S.obtener('prestamos', id) || {}; return esCons(x) ? formConsignacion(id) : esVenta(x) ? formVenta(id) : formPrestamo(id); },
-  prestamo: detalle, personas, cuentas, ajustes: vistaAjustes, mas, informes: vistaInformes, inventario: vistaInventario, propietarios: () => vistaPropietarios(), auditoria: vistaAuditoria, vendedor: () => vistaVendedor() };
+  prestamo: detalle, personas, cuentas, ajustes: vistaAjustes, mas, informes: vistaInformes, inventario: vistaInventario, propietarios: () => vistaPropietarios(), 'ver-vendedor': id => (id ? vistaVendedor({ preview: id }) : elegirVistaVendedor()), auditoria: vistaAuditoria, vendedor: () => vistaVendedor() };
 function pintar() {
   let [r, id] = location.hash.replace(/^#\/?/, '').split('#')[0].split('/');
   $app.onclick = null;
+  document.body.classList.remove('modo-cliente');
   construirNav();
   const rolActual = S.rol();
   if (rolActual === 'sin_acceso') return vistaSinAcceso();
   if (rolActual === 'vendedor' && !['vendedor', 'ajustes'].includes(r)) { r = 'vendedor'; id = undefined; if (location.hash !== '#/vendedor') history.replaceState(null, '', '#/vendedor'); }
   if (rolActual === 'inventario' && !['inventario', 'auditoria', 'ajustes'].includes(r)) { r = 'inventario'; id = undefined; if (location.hash !== '#/inventario') history.replaceState(null, '', '#/inventario'); }
-  const activa = ['inventario', 'vendedor'].includes(rolActual) ? r : { cuentas: 'mas', ajustes: 'mas', inventario: 'mas', propietarios: 'mas', auditoria: 'mas', prestamo: 'cartera', prestamos: 'cartera', editar: 'nuevo', 'nueva-consignacion': 'nuevo', 'nueva-venta': 'nuevo' }[r] ?? r;
+  const activa = ['inventario', 'vendedor'].includes(rolActual) ? r : { cuentas: 'mas', ajustes: 'mas', inventario: 'mas', propietarios: 'mas', 'ver-vendedor': 'mas', auditoria: 'mas', prestamo: 'cartera', prestamos: 'cartera', editar: 'nuevo', 'nueva-consignacion': 'nuevo', 'nueva-venta': 'nuevo' }[r] ?? r;
   qa('#nav a').forEach(a => a.classList.toggle('on', a.dataset.r === (activa || '')));
   (rutas[r] || inicio)(id ? decodeURIComponent(id) : undefined);
 }
@@ -446,7 +447,7 @@ function cuentas() {
 }
 
 function mas() {
-  const tiles = [['#/inventario', 'lista', 't-durazno', 'Inventario de mercancía', 'Productos con foto, lotes, vencimientos y Excel'], ['#/auditoria', 'check', 't-menta', 'Auditoría de inventario', 'Muestra aleatoria AQL, conteo físico e historial'], ['#/informes', 'calendario', 't-cielo', 'Informes', 'Flujo de caja y personas en mora'], ['#/ajustes', 'ajustes', 't-lav', 'Ajustes', 'Tus datos, quién presta, tasa de usura, correo'], ['#/cuentas', 'banco', 't-menta', 'Mis cuentas', 'Bancos, billeteras y efectivo'], ['#/ajustes#recordatorios', 'correo', 't-mant', 'Recordatorios', 'Envío automático antes de cada pago']];
+  const tiles = [['#/inventario', 'lista', 't-durazno', 'Inventario de mercancía', 'Productos con foto, lotes, vencimientos y Excel'], ['#/auditoria', 'check', 't-menta', 'Auditoría de inventario', 'Muestra aleatoria AQL, conteo físico e historial'], ['#/informes', 'calendario', 't-cielo', 'Informes', 'Flujo de caja y personas en mora'], ['#/ver-vendedor', 'persona', 't-rosa', 'Ver como vendedor', 'Catálogo y cuenta tal como los ve cada vendedor'], ['#/ajustes', 'ajustes', 't-lav', 'Ajustes', 'Tus datos, quién presta, tasa de usura, correo'], ['#/cuentas', 'banco', 't-menta', 'Mis cuentas', 'Bancos, billeteras y efectivo'], ['#/ajustes#recordatorios', 'correo', 't-mant', 'Recordatorios', 'Envío automático antes de cada pago']];
   $app.innerHTML = `<div class="cabecera"><div><h1>Más</h1></div></div><div class="opciones">${tiles.map(([h, ic, t, ti, de]) => `<a class="opcion" href="${h}"><span class="ic ${t}">${icon(ic)}</span><span><b>${ti}</b><small>${de}</small></span></a>`).join('')}</div>`;
 }
 
@@ -518,7 +519,7 @@ function vistaAjustes() {
   ${S.rol() === 'admin' ? sec('personas', 'lav-cl', 'Usuarios y dispositivos', '<div id="usuariosCont"></div>', 'usuarios') : ''}
   ${sec('respaldo', 'mant', 'Copia de seguridad', `<p class="muted">Descarga una copia de tus datos de vez en cuando. Al importar, se combinan con los actuales; no se borra nada.</p>
     <div class="acciones"><button class="btn" id="exp">${icon('respaldo')}Descargar copia</button><label class="btn" style="margin:0">Importar copia<input type="file" id="imp" accept=".json,application/json" hidden></label></div>`)}
-  <p class="muted" style="text-align:center">Versión 2.7. En este dispositivo: ${S.listar('prestamos').length} operaciones y ${S.listar('abonos').length} movimientos.</p>`;
+  <p class="muted" style="text-align:center">Versión 2.8.1. En este dispositivo: ${S.listar('prestamos').length} operaciones y ${S.listar('abonos').length} movimientos.</p>`;
 
   if (location.hash.includes('#recordatorios')) setTimeout(() => q('#recordatorios')?.scrollIntoView(), 50);
   // Los ajustes se guardan solos al cambiar cada campo (y también con el botón).
@@ -616,3 +617,13 @@ setTimeout(() => {
   // Leer la usura del mes automáticamente si falta y hay servicio
   if (!usuraVigente().registrada && aj().mailerUrl && navigator.onLine) actualizarUsura().then(() => pintar()).catch(() => {});
 }, 2500);
+
+/** Elegir a qué vendedor (persona con consignaciones) ver en la vista previa. */
+function elegirVistaVendedor() {
+  const ps = personasConConsignacion();
+  if (ps.length === 1) return (location.hash = '#/ver-vendedor/' + ps[0].id);
+  $app.innerHTML = `<a class="volver" href="#/mas">${icon('atras')}Más</a>
+    <div class="cabecera"><div><h1>Ver como vendedor</h1><p>Elige a quién le entregaste mercancía para ver su app tal como la ve: el catálogo para clientes y su cuenta.</p></div></div>
+    ${ps.length ? `<div class="lista">${ps.map(x => `<a class="fila" href="#/ver-vendedor/${x.id}">${avatar(x.nombre)}<div class="cuerpo"><div class="t1">${esc(x.nombre)}</div><div class="t2">${x.n} consignación(es)</div></div><div class="lado">Ver</div></a>`).join('')}</div>`
+      : `<div class="panel">${vacio('caja', 'Todavía no has entregado mercancía en consignación. Cuando lo hagas, podrás ver aquí cómo la ve cada vendedor.')}</div>`}`;
+}

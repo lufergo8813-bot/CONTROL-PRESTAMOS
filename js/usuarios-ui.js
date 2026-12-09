@@ -33,10 +33,12 @@ export async function seccionUsuarios(cont, repintar) {
   try { [usuarios, sesiones] = await Promise.all([S.rpc('usuarios_del_espacio'), S.rpc('sesiones_del_espacio')]); }
   catch (e) { cont.innerHTML = `<div class="alerta">No se pudo cargar: ${esc(e.message)}. Si acabas de actualizar la app, ejecuta de nuevo supabase/schema.sql en Supabase.</div>`; return; }
   const actual = sesionActual();
+  // Última actividad real: la sesión se renueva cada vez que la app sincroniza; el "ingreso" solo cambia al escribir la contraseña.
+  const actividad = id => [...sesiones.filter(x => x.user_id === id).map(x => x.ultima), usuarios.find(u => u.user_id === id)?.ultimo_ingreso].filter(Boolean).sort().at(-1);
   cont.innerHTML = `
     <h3 style="margin:8px 0 6px">Personas con acceso</h3>
     <div class="lista" style="box-shadow:none;padding:0">${usuarios.map(u => `<div class="fila">${avatar(u.nombre || u.email)}
-      <div class="cuerpo"><div class="t1">${esc(u.nombre || u.email)}</div><div class="t2">${esc(u.email)} · <span class="chip ${u.rol === 'admin' ? 't-lav' : u.rol === 'socio' ? 'done' : 't-durazno'}">${ROLES[u.rol]?.label || u.rol}</span>${u.rol === 'vendedor' && u.persona_id ? ' · ' + esc(nombrePersona(u.persona_id)) : ''}${u.activo ? '' : ' <span class="chip bad">Sin acceso</span>'}<br>Último ingreso: ${hace(u.ultimo_ingreso)}</div></div>
+      <div class="cuerpo"><div class="t1">${esc(u.nombre || u.email)}</div><div class="t2">${esc(u.email)} · <span class="chip ${u.rol === 'admin' ? 't-lav' : u.rol === 'socio' ? 'done' : 't-durazno'}">${ROLES[u.rol]?.label || u.rol}</span>${u.rol === 'vendedor' && u.persona_id ? ' · ' + esc(nombrePersona(u.persona_id)) : ''}${u.rol === 'vendedor' && u.persona_id ? ` · <a href="#/ver-vendedor/${esc(u.persona_id)}">Ver como este vendedor</a>` : ''}${u.activo ? '' : ' <span class="chip bad">Sin acceso</span>'}<br>Última actividad: ${hace(actividad(u.user_id))}${u.ultimo_ingreso ? ` · entró con contraseña ${hace(u.ultimo_ingreso)}` : ''}</div></div>
       ${u.rol === 'admin' ? '' : u.activo ? `<button class="btn sm dan" data-quitar="${u.user_id}" data-nombre="${esc(u.nombre || u.email)}">Quitar acceso</button>` : `<button class="btn sm" data-reactivar="${esc(u.email)}" data-rol="${u.rol}" data-persona="${esc(u.persona_id || '')}" data-nombre="${esc(u.nombre || '')}">Dar acceso de nuevo</button>`}</div>`).join('')}</div>
     <div class="acciones"><button class="btn sm pri" id="darAcceso">${icon('mas')}Dar acceso a una persona</button></div>
     <h3 style="margin:18px 0 6px">Dispositivos conectados (${sesiones.length})</h3>

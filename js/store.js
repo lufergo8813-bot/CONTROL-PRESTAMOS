@@ -177,20 +177,26 @@ export function sincronizar() {
       if (acc && (acc.rol !== syncCfg().rol || (acc.persona || null) !== (syncCfg().persona || null))) { const c1 = syncCfg(); c1.rol = acc.rol; c1.nombre = acc.nombre || ''; c1.persona = acc.persona || null; setSyncCfg(c1); }
       const c = syncCfg();
       // 1) Descargar cambios remotos desde el último cursor (synced_at lo pone el servidor)
-      let cursor = c.cursor, pagina;
+      // Se descarga por páginas pequeñas (las fotos pesan) y se guarda el avance después de cada página,
+      // así una conexión lenta no obliga a empezar de cero ni el servidor corta la consulta por tiempo.
+      let cursor = c.cursor, pagina, recibidos = 0;
+      const TAM = 25;
       do {
         const filtro = cursor ? `&synced_at=gt.${encodeURIComponent(cursor)}` : '';
-        pagina = await rest(`registros?select=id,coleccion,data,updated_at,deleted,synced_at${filtro}&order=synced_at.asc&limit=1000`);
+        pagina = await rest(`registros?select=id,coleccion,data,updated_at,deleted,synced_at${filtro}&order=synced_at.asc&limit=${TAM}`);
         for (const r of pagina) {
           if (r.coleccion === 'fotos') { if (!r.deleted) await Fotos.recibir(r.id, r.data, r.updated_at); cursor = r.synced_at; continue; }
-          if (!COLECCIONES.includes(r.coleccion)) continue;
+          if (!COLECCIONES.includes(r.coleccion)) { cursor = r.synced_at; continue; }
           const loc = db[r.coleccion][r.id];
           if (!loc || new Date(r.updated_at) >= new Date(loc.updatedAt)) {
             db[r.coleccion][r.id] = { ...r.data, id: r.id, updatedAt: r.updated_at, deleted: r.deleted, _dirty: false };
           }
           cursor = r.synced_at;
         }
-      } while (pagina.length === 1000);
+        recibidos += pagina.length;
+        if (pagina.length) { const cp = syncCfg(); cp.cursor = cursor; setSyncCfg(cp); persistir(); }
+        if (pagina.length === TAM) setEstado(`Descargando… ${recibidos} registros`, null);
+      } while (pagina.length === TAM);
       // 2) Subir cambios locales pendientes
       const pendientes = [];
       for (const col of COLECCIONES) if (puedeEscribir(col)) for (const r of Object.values(db[col])) if (r._dirty) {

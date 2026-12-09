@@ -3,7 +3,7 @@ import * as C from './calc.js';
 import * as S from './store.js';
 import { icon, avatar } from './ui.js';
 import { inventario } from './pdf.js';
-import { pintarMinis } from './fotos.js';
+import { pintarMinis, obtenerFoto } from './fotos.js';
 import { $app, esc, q, qa, dec, money, F, Fc, num, toast, modal, confirmar, chip, chipScore, vacio, abonosDe, persona } from './comun.js';
 import { chipVence, diasAlerta } from './inventario-ui.js';
 
@@ -11,10 +11,23 @@ export const TIPO_REPORTE = { venta: 'Venta', devolucion: 'Devolución' };
 export const reportesDe = id => S.listar('reportes').filter(r => r.prestamoId === id);
 export const reportesPendientes = () => S.listar('reportes').filter(r => r.estado === 'pendiente');
 
-/** Consignaciones que ve el vendedor (copia sin costos que prepara el servidor). */
-function misConsignaciones() {
+/** Igual que la copia del servidor (vista_vendedor): sin costo, notas, recordatorios ni datos de la persona. */
+function comoVendedor(p) {
+  const { id, personaId, codigo, fecha, fechaLimite, monto, cobraInteres, interes, mora, plan, prestadoPor, deleted } = p;
+  return { id, prestamoId: id, clase: 'consignacion', personaId, personaNombre: persona(personaId).nombre, codigo, fecha, fechaLimite, monto, cobraInteres, interes, mora, plan, prestadoPor, deleted,
+    productos: (p.productos || []).map(({ descripcion, cantidad, valorUnitario, vence, lote, fotoId, talla, condicion }) => ({ descripcion, cantidad, valorUnitario, vence, lote, fotoId, talla, condicion })) };
+}
+/** Consignaciones que ve el vendedor (copia sin costos que prepara el servidor), o las de una persona en la vista previa. */
+function misConsignaciones(preview) {
+  if (preview) return S.listar('prestamos').filter(p => p.clase === 'consignacion' && p.personaId === preview).map(comoVendedor);
   return S.listar('vista_vendedor').filter(v => v.tipo === 'consignacion').map(v => ({ ...v, id: v.prestamoId, vistaId: v.id }));
 }
+/** Personas a las que se les ha entregado mercancía en consignación (para la vista previa). */
+export const personasConConsignacion = () => {
+  const m = {};
+  for (const p of S.listar('prestamos')) if (p.clase === 'consignacion') m[p.personaId] = (m[p.personaId] || 0) + 1;
+  return Object.entries(m).map(([id, n]) => ({ id, n, nombre: persona(id).nombre })).sort((a, b) => a.nombre.localeCompare(b.nombre));
+};
 /** Unidades que ya están reportadas y aún sin confirmar, por ítem. */
 function pendientesPorItem(id) {
   const m = {};
@@ -29,9 +42,12 @@ function chipLimite(f) {
   return d < 0 ? `<span class="chip bad">Venció hace ${-d} día(s)</span>` : d === 0 ? '<span class="chip warn">Vence hoy</span>' : `<span class="chip ${d <= 7 ? 'warn' : 'done'}">Faltan ${d} día(s)</span>`;
 }
 
-export function vistaVendedor() {
+let pestanaVend = 'catalogo', modoCliente = false, buscarCat = '';
+
+export function vistaVendedor(opts = {}) {
+  const preview = opts.preview || null, repintar = () => vistaVendedor(opts);
   const hoy = C.hoyISO();
-  const lista = misConsignaciones().map(p => {
+  const lista = misConsignaciones(preview).map(p => {
     const movs = abonosDe(p.id), e = C.estadoCuenta(p, movs, hoy, dec()), inv = inventario(p, movs), pend = pendientesPorItem(p.id);
     const repPend = reportesDe(p.id).filter(r => r.estado === 'pendiente');
     return { p, movs, e, inv, pend, repPend, enPoder: inv.reduce((s, x) => s + x.enPoder, 0), valorPoder: inv.reduce((s, x) => s + x.enPoder * x.valorUnitario, 0) };
@@ -43,7 +59,16 @@ export function vistaVendedor() {
   const sum = f => activas.reduce((s, x) => s + f(x), 0);
 
   $app.onclick = null;
-  $app.innerHTML = `<div class="cabecera"><div><h1>${nombre ? 'Hola, ' + esc(nombre.split(' ')[0]) : 'Mi mercancía'}</h1><p>Lo que tienes en consignación. Reporta aquí lo que vendas o devuelvas.</p></div></div>
+  document.body.classList.toggle('modo-cliente', pestanaVend === 'catalogo' && modoCliente);
+  const banner = preview ? `<div class="preview-bar"><span>${icon('persona')}<b>Vista previa como ${esc(persona(preview).nombre)}</b><small>Así ve la app este vendedor. Aquí no se guardan reportes.</small></span>
+    <select id="pvPersona" aria-label="Ver como">${personasConConsignacion().map(x => `<option value="${x.id}" ${x.id === preview ? 'selected' : ''}>${esc(x.nombre)}</option>`).join('')}</select><a class="btn sm" href="#/mas">Salir</a></div>` : '';
+  const tabs = `<div class="tabs vend-tabs" role="tablist"><button data-vtab="catalogo" class="${pestanaVend === 'catalogo' ? 'on' : ''}">${icon('caja')}Catálogo</button><button data-vtab="cuenta" class="${pestanaVend === 'cuenta' ? 'on' : ''}">${icon('dinero')}Mi cuenta</button></div>`;
+  const enlazar = () => {
+    qa('[data-vtab]').forEach(b => (b.onclick = () => { pestanaVend = b.dataset.vtab; modoCliente = false; repintar(); }));
+    q('#pvPersona')?.addEventListener('change', e => { location.hash = '#/ver-vendedor/' + e.target.value; });
+  };
+  if (pestanaVend === 'catalogo') { catalogo(lista.filter(x => x.e.estado !== 'pagado' || x.enPoder > 0), { banner, tabs, nombre, preview, repintar }); enlazar(); return; }
+  $app.innerHTML = `${banner}<div class="cabecera"><div><h1>${nombre ? 'Hola, ' + esc(nombre.split(' ')[0]) : 'Mi mercancía'}</h1><p>Lo que tienes en consignación. Reporta aquí lo que vendas o devuelvas.</p></div></div>${tabs}
     ${lista.length ? `<div class="mosaico" style="margin-top:0">
       <div class="tile t-lav"><div class="et">${icon('caja')}En tu poder</div><div class="val">${sum(x => x.enPoder)} und.</div><small>${money(sum(x => x.valorPoder))}</small></div>
       <div class="tile t-rosa"><div class="et">${icon('dinero')}Debes hoy</div><div class="val">${money(sum(x => x.e.totalParaSaldar))}</div>${sum(x => x.e.moraPendiente) ? `<small>Incluye mora ${money(sum(x => x.e.moraPendiente))}</small>` : ''}</div>
@@ -53,11 +78,14 @@ export function vistaVendedor() {
     ${activas.length ? activas.map(tarjeta).join('') : `<div class="panel">${vacio('billetera', lista.length ? 'No tienes mercancía pendiente. ¡Todo al día!' : 'Todavía no tienes mercancía asignada. Cuando te entreguen productos en consignación, aparecerán aquí después de sincronizar.')}</div>`}
     ${terminadas.length ? `<details class="panel" style="margin-top:14px"><summary><b>Consignaciones terminadas (${terminadas.length})</b></summary>${terminadas.map(tarjeta).join('')}</details>` : ''}
     <p class="hint">Lo que reportas queda <b>por confirmar</b> hasta que la administradora reciba el dinero o los productos. Solo entonces se descuenta de lo que debes.</p>`;
-  pintarMinis($app);
+  pintarMinis($app); enlazar();
   $app.onclick = async e => {
-    const b = e.target.closest('[data-rep]'); if (b) return dialogoReporte(lista.find(x => x.p.id === b.dataset.id), b.dataset.rep);
+    const b = e.target.closest('[data-rep]');
+    if (b && preview) return toast('Es una vista previa: el vendedor reporta desde su propia app', true);
+    if (b) return dialogoReporte(lista.find(x => x.p.id === b.dataset.id), b.dataset.rep);
     const an = e.target.closest('[data-anular]');
-    if (an && await confirmar('Se anulará este reporte. Podrás hacerlo de nuevo si te equivocaste.', 'Anular reporte')) { S.borrar('reportes', an.dataset.anular); toast('Reporte anulado'); vistaVendedor(); }
+    if (an && preview) return toast('Es una vista previa: no se cambian reportes', true);
+    if (an && await confirmar('Se anulará este reporte. Podrás hacerlo de nuevo si te equivocaste.', 'Anular reporte')) { S.borrar('reportes', an.dataset.anular); toast('Reporte anulado'); repintar(); }
   };
 }
 
@@ -107,7 +135,7 @@ function dialogoReporte(x, tipo) {
       const fecha = q('#repFecha', box).value || C.hoyISO();
       if (fecha > C.hoyISO()) return toast('La fecha no puede ser futura', true);
       S.guardar('reportes', { prestamoId: p.id, tipo, fecha, detalle, valor: valor(), nota: q('#repNota', box).value.trim(), estado: 'pendiente', autor: S.syncCfg().session?.email || '' });
-      cerrar(); toast(esDev ? 'Devolución reportada: queda por confirmar' : 'Venta reportada: queda por confirmar'); vistaVendedor();
+      cerrar(); toast(esDev ? 'Devolución reportada: queda por confirmar' : 'Venta reportada: queda por confirmar'); vistaVendedor({});
     };
   });
 }
@@ -148,4 +176,105 @@ export function avisoReportesInicio() {
     return `<a class="fila" href="#/prestamo/${id}">${avatar(per.nombre)}<div class="cuerpo"><div class="t1">${esc(per.nombre)}</div><div class="t2">${esc(p.codigo || '')} · ${rs.map(r => TIPO_REPORTE[r.tipo].toLowerCase()).join(', ')}</div></div>
       <div class="lado">${money(rs.reduce((s, r) => s + Number(r.valor || 0), 0))}<small>${rs.length} por confirmar</small></div></a>`;
   }).join('')}</div>`;
+}
+
+// ---------- Catálogo para mostrar a los clientes ----------
+const limpiarNombre = d => String(d || '').replace(/\s*\(lote [^)]*\)/gi, '').replace(/\s*\(talla [^)]*\)/gi, '').trim();
+const tallaDe = it => it.talla || (String(it.descripcion || '').match(/\(talla ([^)]*)\)/i) || [])[1] || '';
+const ORDEN_T = ['XXS', 'XS', 'S', 'M', 'L', 'XL', 'XXL', 'XXXL'];
+const ordT = t => { const i = ORDEN_T.indexOf(String(t).toUpperCase()); return i < 0 ? 100 : i; };
+
+/** Artículos disponibles del vendedor, agrupados por producto (foto + nombre + precio) con sus tallas. */
+function articulosCatalogo(lista) {
+  const m = new Map();
+  for (const { p, inv, pend } of lista) inv.forEach((x, i) => {
+    const disp = x.enPoder - (pend[i] || 0); if (disp <= 0) return;
+    const it = p.productos[i] || {}, nombre = limpiarNombre(x.descripcion), k = `${x.fotoId || ''}|${nombre.toLowerCase()}|${x.valorUnitario}`;
+    const a = m.get(k) || { nombre, precio: x.valorUnitario, fotoId: x.fotoId || null, usado: false, tallas: {}, total: 0, vence: '' };
+    const t = tallaDe({ ...it, descripcion: x.descripcion });
+    if (t) a.tallas[t] = (a.tallas[t] || 0) + disp;
+    a.total += disp; a.usado = a.usado || it.condicion === 'usado';
+    if (x.vence && (!a.vence || x.vence < a.vence)) a.vence = x.vence;
+    m.set(k, a);
+  });
+  return [...m.values()].map(a => ({ ...a, tallasOrden: Object.entries(a.tallas).sort((x, y) => ordT(x[0]) - ordT(y[0]) || x[0].localeCompare(y[0], 'es', { numeric: true })) }))
+    .sort((a, b) => a.nombre.localeCompare(b.nombre));
+}
+
+const iniciales = n => esc(String(n).split(/\s+/).slice(0, 2).map(w => w[0] || '').join('').toUpperCase());
+const tonos = ['#e9e5ff', '#ffe3d3', '#d4f2e6', '#dceaff', '#fcd9e4', '#fff2c9'];
+const tono = n => tonos[[...String(n)].reduce((s, c) => s + c.charCodeAt(0), 0) % tonos.length];
+
+function catalogo(lista, { banner, tabs, nombre, preview, repintar }) {
+  const todos = articulosCatalogo(lista);
+  const filtro = buscarCat.trim().toLowerCase();
+  const arts = filtro ? todos.filter(a => a.nombre.toLowerCase().includes(filtro) || Object.keys(a.tallas).some(t => t.toLowerCase() === filtro)) : todos;
+  $app.innerHTML = `${modoCliente ? '' : banner}
+    ${modoCliente ? `<div class="cat-cliente-top"><div><div class="cat-marca">${esc(S.ajustes().prestamistaNombre || 'Catálogo')}</div><div class="muted">${todos.length} artículo(s) disponibles</div></div><button class="btn sm" id="salirCliente">${icon('atras')}Salir</button></div>`
+      : `<div class="cabecera"><div><h1>Catálogo</h1><p>${nombre ? esc(nombre.split(' ')[0]) + ', estos' : 'Estos'} son los artículos que tienes para vender. Toca uno para verlo en grande.</p></div></div>${tabs}`}
+    ${todos.length ? `<div class="cat-barra">
+        <label class="cat-buscar">${icon('buscar')}<input id="catBuscar" type="search" placeholder="Buscar artículo o talla" value="${esc(buscarCat)}" aria-label="Buscar en el catálogo"></label>
+        ${modoCliente ? '' : `<button class="btn pri" id="modoCliente">${icon('persona')}Mostrar a un cliente</button>`}</div>
+      ${arts.length ? `<div class="cat-grid">${arts.map((a, i) => `<button class="cat-card" data-art="${i}" aria-label="${esc(a.nombre)}, ${esc(money(a.precio))}">
+          <span class="cat-foto" style="--tono:${tono(a.nombre)}">${a.fotoId ? `<img data-grande-foto="${esc(a.fotoId)}" alt="" loading="lazy" hidden>` : ''}<span class="cat-ini">${iniciales(a.nombre)}</span>${a.usado ? '<span class="cat-tag">Usado</span>' : ''}</span>
+          <span class="cat-info"><span class="cat-nombre">${esc(a.nombre)}</span><span class="cat-precio">${money(a.precio)}</span>
+            ${a.tallasOrden.length ? `<span class="cat-tallas">${a.tallasOrden.map(([t]) => `<span>${esc(t)}</span>`).join('')}</span>` : ''}
+            ${modoCliente ? '' : `<span class="cat-disp">${a.total} disponible(s)</span>`}</span></button>`).join('')}</div>`
+        : '<p class="muted" style="text-align:center;margin:30px 0">No hay artículos con esa búsqueda.</p>'}`
+      : `<div class="panel">${vacio('caja', lista.length ? 'Ya vendiste o devolviste toda la mercancía. ¡Buen trabajo!' : 'Todavía no tienes mercancía asignada. Cuando te entreguen productos en consignación, aparecerán aquí después de sincronizar.')}</div>`}`;
+  pintarGrandes($app);
+  q('#catBuscar')?.addEventListener('input', e => { buscarCat = e.target.value; const pos = e.target.selectionStart; repintar(); const inp = q('#catBuscar'); if (inp) { inp.focus(); inp.setSelectionRange(pos, pos); } });
+  q('#modoCliente')?.addEventListener('click', () => { modoCliente = true; repintar(); window.scrollTo(0, 0); });
+  q('#salirCliente')?.addEventListener('click', () => { modoCliente = false; repintar(); });
+  $app.onclick = e => { const c = e.target.closest('[data-art]'); if (c) verArticulo(arts, +c.dataset.art, { cliente: modoCliente, preview }); };
+}
+
+async function pintarGrandes(root) {
+  for (const el of root.querySelectorAll('img[data-grande-foto]')) {
+    const f = await obtenerFoto(el.dataset.grandeFoto);
+    if (f) { el.src = f.img || f.mini; el.hidden = false; el.parentElement.classList.add('con-foto'); }
+  }
+}
+
+/** Artículo en grande, con flechas y deslizamiento para pasar al siguiente, y opción de compartir. */
+function verArticulo(arts, i0, { cliente }) {
+  let i = i0;
+  modal('<div id="artVista"></div>', async box => {
+    const vista = q('#artVista', box);
+    const pintar = async () => {
+      const a = arts[i];
+      vista.innerHTML = `<div class="art-foto" style="--tono:${tono(a.nombre)}">${a.fotoId ? '<img id="artImg" alt="" hidden>' : ''}<span class="cat-ini">${iniciales(a.nombre)}</span>
+          ${arts.length > 1 ? `<button class="art-nav izq" id="artAnt" aria-label="Anterior">‹</button><button class="art-nav der" id="artSig" aria-label="Siguiente">›</button>` : ''}
+          <button class="art-cerrar" data-cerrar aria-label="Cerrar">×</button></div>
+        <div class="art-info">${a.usado ? '<span class="cat-tag estatico">Usado</span>' : ''}<h2>${esc(a.nombre)}</h2><div class="art-precio">${money(a.precio)}</div>
+          ${a.tallasOrden.length ? `<div class="art-tallas"><span class="muted">Tallas disponibles</span><div>${a.tallasOrden.map(([t, n]) => `<span>${esc(t)}${cliente ? '' : `<small>${n}</small>`}</span>`).join('')}</div></div>` : ''}
+          ${cliente ? '' : `<p class="muted">${a.total} disponible(s)${a.vence ? ' · vence ' + F(a.vence) : ''}</p>`}
+          <div class="acciones"><button class="btn pri" id="artCompartir">${icon('correo')}Compartir</button>${arts.length > 1 ? `<span class="muted">${i + 1} de ${arts.length}</span>` : ''}</div></div>`;
+      if (a.fotoId) { const f = await obtenerFoto(a.fotoId); const img = q('#artImg', box); if (f && img) { img.src = f.img || f.mini; img.hidden = false; img.parentElement.classList.add('con-foto'); } }
+      q('#artAnt', box)?.addEventListener('click', () => mover(-1));
+      q('#artSig', box)?.addEventListener('click', () => mover(1));
+      q('#artCompartir', box).onclick = () => compartir(a);
+    };
+    const mover = d => { i = (i + d + arts.length) % arts.length; pintar(); };
+    let x0 = null;
+    vista.addEventListener('touchstart', e => { x0 = e.touches[0].clientX; }, { passive: true });
+    vista.addEventListener('touchend', e => { if (x0 == null) return; const dx = e.changedTouches[0].clientX - x0; x0 = null; if (Math.abs(dx) > 50 && arts.length > 1) mover(dx < 0 ? 1 : -1); });
+    const teclas = e => { if (!vista.isConnected || q('#modal').hidden) return document.removeEventListener('keydown', teclas); if (e.key === 'ArrowRight') mover(1); if (e.key === 'ArrowLeft') mover(-1); };
+    document.addEventListener('keydown', teclas);
+    pintar();
+  }, { clase: 'cat-box' });
+}
+
+async function compartir(a) {
+  const texto = `${a.nombre}${a.usado ? ' (usado)' : ''} · ${money(a.precio)}${a.tallasOrden.length ? ' · Tallas: ' + a.tallasOrden.map(([t]) => t).join(', ') : ''}`;
+  try {
+    let files = [];
+    if (a.fotoId) {
+      const f = await obtenerFoto(a.fotoId);
+      if (f?.img) { const blob = await (await fetch(f.img)).blob(); files = [new File([blob], a.nombre.replace(/[^\w\- ]+/g, '').trim().replace(/\s+/g, '_') + '.jpg', { type: blob.type || 'image/jpeg' })]; }
+    }
+    if (navigator.canShare && files.length && navigator.canShare({ files })) return await navigator.share({ files, text: texto, title: a.nombre });
+    if (navigator.share) return await navigator.share({ text: texto, title: a.nombre });
+    await navigator.clipboard.writeText(texto); toast('Texto copiado. Pégalo en WhatsApp junto con la foto.');
+  } catch (e) { if (e?.name !== 'AbortError') toast('No se pudo compartir desde este dispositivo', true); }
 }

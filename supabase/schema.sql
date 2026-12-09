@@ -1,5 +1,5 @@
 -- =====================================================================
--- Control de Préstamos: base de datos de sincronización (versión 6: usuarios, permisos, vendedores, ventas directas y propietarios)
+-- Control de Préstamos: base de datos de sincronización (versión 7: usuarios, permisos, vendedores con catálogo, ventas directas y propietarios)
 -- Ejecutar en Supabase: SQL Editor > New query > pegar TODO > Run.
 -- Se puede ejecutar varias veces: no borra datos.
 -- La administradora es el PRIMER usuario creado en Authentication > Users.
@@ -169,7 +169,7 @@ begin
       'cobraInteres', new.data->'cobraInteres', 'interes', new.data->'interes', 'mora', new.data->'mora', 'plan', new.data->'plan',
       'prestadoPor', new.data->'prestadoPor',
       'productos', coalesce((select jsonb_agg(jsonb_build_object('descripcion', e->'descripcion', 'cantidad', e->'cantidad',
-          'valorUnitario', e->'valorUnitario', 'vence', e->'vence', 'lote', e->'lote', 'fotoId', e->'fotoId') order by o)
+          'valorUnitario', e->'valorUnitario', 'vence', e->'vence', 'lote', e->'lote', 'fotoId', e->'fotoId', 'talla', e->'talla', 'condicion', e->'condicion') order by o)
         from jsonb_array_elements(coalesce(new.data->'productos', '[]'::jsonb)) with ordinality as t(e, o)), '[]'::jsonb))),
       new.updated_at, new.deleted)
     on conflict (id) do update set data = excluded.data, updated_at = excluded.updated_at, deleted = excluded.deleted;

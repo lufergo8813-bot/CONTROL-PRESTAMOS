@@ -33,9 +33,9 @@ export function toast(msg, err = false) {
 }
 document.addEventListener('keydown', e => { if (e.key === 'Escape') cerrarModal(); });
 export function cerrarModal() { const m = q('#modal'); if (!m.hidden) { m.hidden = true; q('.modal-box', m).innerHTML = ''; } }
-export function modal(html, onMount, { ancho = false } = {}) {
+export function modal(html, onMount, { ancho = false, clase = '' } = {}) {
   const m = q('#modal'), box = q('.modal-box', m);
-  box.classList.toggle('ancho', !!ancho);
+  box.className = 'modal-box' + (ancho ? ' ancho' : '') + (clase ? ' ' + clase : '');
   box.innerHTML = html; m.hidden = false; box.scrollTop = 0;
   m.onclick = e => { if (e.target === m) cerrarModal(); };
   qa('[data-cerrar]', box).forEach(b => b.addEventListener('click', cerrarModal));

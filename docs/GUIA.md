@@ -114,6 +114,11 @@ La primera persona creada en Supabase es la **administradora**. Solo ella ve a t
 5. Para terminar el acceso: **Quitar acceso**. Esa persona deja de ver datos de inmediato y sus dispositivos se desconectan. En su dispositivo, la persona de inventario puede usar **Terminar y borrar datos de este dispositivo**.
 6. **Desconectar** cierra un dispositivo concreto (por ejemplo, uno perdido) sin quitarle el acceso a la persona.
 
+### Catálogo del vendedor y vista previa (versión 2.8)
+- El vendedor abre su app en **Catálogo**: sus artículos con foto grande, precio, tallas y si es usado. Toca uno para verlo en pantalla completa, pasar al siguiente deslizando y **Compartir** la foto con el precio (por WhatsApp u otra app).
+- **Mostrar a un cliente** deja solo el catálogo, sin menús ni cantidades ni deudas. En **Mi cuenta** está lo que debe, sus reportes y movimientos.
+- La administradora puede ver la app como cualquier vendedor en **Más → Ver como vendedor** (o desde Usuarios y dispositivos). Es solo una vista previa: no guarda reportes.
+
 ### Vendedores (versión 2.4)
 1. El vendedor debe estar registrado en **Personas** (es la persona a quien le entrega la consignación).
 2. Cree su usuario en Supabase (Add user, Auto Confirm) y en la app → **Dar acceso** → rol **Vendedor** → elija la persona.
