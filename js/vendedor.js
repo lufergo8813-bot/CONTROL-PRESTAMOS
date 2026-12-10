@@ -283,7 +283,26 @@ const fotosListas = a => (a.fotos?.length ? a.fotos.some(fotoLista) : !!(a.fotoI
 /** Foto del artículo; un kit del vendedor muestra las fotos de sus artículos en pequeño, en el mismo cuadro. */
 const fotoArt = a => a.fotos?.length ? `<span class="collage n${Math.min(4, a.fotos.length)}">${a.fotos.slice(0, 4).map(id => imgGrande(id)).join('')}</span>` : a.fotoId ? imgGrande(a.fotoId) : '';
 
-let catFiltro = '';
+let catFiltro = '', catScroll = 0, verElegida = false, arrastrado = false;
+/** Fila de categorías: conserva dónde quedó, muestra la elegida y permite moverla con flechas, rueda del mouse o arrastrando. */
+function enlazarCategorias() {
+  const fila = q('#catCats'); if (!fila) return;
+  const izq = q('#catIzq'), der = q('#catDer');
+  const flechas = () => { izq.hidden = fila.scrollLeft <= 4; der.hidden = fila.scrollLeft + fila.clientWidth >= fila.scrollWidth - 4; };
+  fila.scrollLeft = catScroll;
+  if (verElegida) { const on = fila.querySelector('.on'); if (on) { const r = on.offsetLeft - (fila.clientWidth - on.offsetWidth) / 2; fila.scrollLeft = Math.max(0, r); } verElegida = false; }
+  catScroll = fila.scrollLeft; flechas();
+  fila.addEventListener('scroll', () => { catScroll = fila.scrollLeft; flechas(); }, { passive: true });
+  const mover = d => fila.scrollBy({ left: d * fila.clientWidth * 0.7, behavior: 'smooth' });
+  izq.onclick = () => mover(-1); der.onclick = () => mover(1);
+  fila.addEventListener('wheel', e => { if (Math.abs(e.deltaY) > Math.abs(e.deltaX)) { fila.scrollLeft += e.deltaY; e.preventDefault(); } }, { passive: false });
+  // arrastrar con el mouse (en el computador)
+  let x0 = null, s0 = 0;
+  fila.addEventListener('pointerdown', e => { if (e.pointerType !== 'mouse') return; x0 = e.clientX; s0 = fila.scrollLeft; arrastrado = false; });
+  fila.addEventListener('pointermove', e => { if (x0 == null) return; const dx = e.clientX - x0; if (Math.abs(dx) > 5) { arrastrado = true; fila.scrollLeft = s0 - dx; } });
+  const soltar = () => { x0 = null; setTimeout(() => { arrastrado = false; }, 0); };
+  fila.addEventListener('pointerup', soltar); fila.addEventListener('pointerleave', soltar);
+}
 /**
  * Catálogo visual (fotos grandes, modo cliente, buscar, categorías y compartir).
  * arts: [{ nombre, precio, fotoId, usado, categoria, tallasOrden: [[talla, n|null]], total|null, enConsignacion? }]
@@ -303,7 +322,7 @@ export function vistaCatalogo({ arts: todos, banner = '', tabs = '', repintar, t
     ${todos.length ? `<div class="cat-barra">
         <label class="cat-buscar">${icon('buscar')}<input id="catBuscar" type="search" placeholder="Buscar artículo o talla" value="${esc(buscarCat)}" aria-label="Buscar en el catálogo"></label>
         ${modoCliente ? '' : `${vend?.editable ? `<button class="btn" id="misPrecios">${icon('dinero')}Mis precios</button>` : ''}<button class="btn pri" id="modoCliente">${icon('persona')}Mostrar a un cliente</button>`}</div>
-      ${cats.length > 1 ? `<div class="filtros cat-cats"><button data-catf="" class="${!catFiltro ? 'on' : ''}">Todo</button>${cats.map(c => `<button data-catf="${esc(c)}" class="${catFiltro === c ? 'on' : ''}">${esc(c)}</button>`).join('')}</div>` : ''}
+      ${cats.length > 1 ? `<div class="cat-cats-wrap"><button type="button" class="cat-flecha izq" id="catIzq" aria-label="Ver categorías anteriores" hidden>‹</button><div class="filtros cat-cats" id="catCats"><button data-catf="" class="${!catFiltro ? 'on' : ''}">Todo</button>${cats.map(c => `<button data-catf="${esc(c)}" class="${catFiltro === c ? 'on' : ''}">${esc(c)}</button>`).join('')}</div><button type="button" class="cat-flecha der" id="catDer" aria-label="Ver más categorías" hidden>›</button></div>` : ''}
       ${arts.length ? `<div class="cat-grid">${arts.map((a, i) => { const propio = pc(a), visible = modoCliente && propio ? propio : a.precio; return `<button class="cat-card" data-art="${i}" aria-label="${esc(a.nombre)}, ${esc(money(visible))}">
           <span class="cat-foto ${fotosListas(a) ? 'con-foto' : ''}" style="--tono:${tono(a.nombre)}">${fotoArt(a)}<span class="cat-ini">${iniciales(a.nombre)}</span>${a.esKitVend ? '<span class="cat-tag kit">Mi kit</span>' : a.esKit ? '<span class="cat-tag kit">Kit</span>' : a.usado ? '<span class="cat-tag">Usado</span>' : ''}${a.esKitVend && !a.total && !modoCliente ? '<span class="cat-tag oculto">Te faltan artículos</span>' : ''}${a.oculto && !modoCliente ? '<span class="cat-tag oculto">Oculto a vendedores</span>' : ''}</span>
           <span class="cat-info"><span class="cat-nombre">${esc(a.nombre)}</span><span class="cat-precio">${money(visible)}${vend && !modoCliente ? '<small> te cuesta</small>' : ''}</span>
@@ -315,12 +334,13 @@ export function vistaCatalogo({ arts: todos, banner = '', tabs = '', repintar, t
       : `<div class="panel">${vacio('caja', vacioTxt)}</div>`}`;
   pintarGrandes($app);
   q('#catBuscar')?.addEventListener('input', e => { buscarCat = e.target.value; const pos = e.target.selectionStart; repintar(); const inp = q('#catBuscar'); if (inp) { inp.focus(); inp.setSelectionRange(pos, pos); } });
+  enlazarCategorias();
   q('#misPrecios')?.addEventListener('click', () => dialogoMisPrecios(repintar));
   q('#armarKit')?.addEventListener('click', () => armarKit());
   q('#modoCliente')?.addEventListener('click', () => { modoCliente = true; repintar(); window.scrollTo(0, 0); });
   q('#salirCliente')?.addEventListener('click', () => { modoCliente = false; repintar(); });
   $app.onclick = e => {
-    const f = e.target.closest('[data-catf]'); if (f) { catFiltro = f.dataset.catf; return repintar(); }
+    const f = e.target.closest('[data-catf]'); if (f) { if (arrastrado) return; catFiltro = f.dataset.catf; verElegida = true; return repintar(); }
     const c = e.target.closest('[data-art]'); if (c) verArticulo(arts, +c.dataset.art, { cliente: modoCliente, mostrarCantidad: verCant, pedir: modoCliente ? null : pedir, vend, preciosVend: preciosVend && !modoCliente, repintar, kitAcciones: modoCliente ? null : kitAcciones });
   };
 }
@@ -335,7 +355,7 @@ async function pintarGrandes(root) {
 /** Artículo en grande, con flechas y deslizamiento para pasar al siguiente, y opción de compartir. */
 function verArticulo(arts, i0, { cliente, mostrarCantidad = !cliente, pedir = null, vend = null, preciosVend = false, repintar = null, kitAcciones = null }) {
   let i = i0;
-  modal('<div id="artVista"></div>', async box => {
+  modal('<div id="artVista"></div>', async (box, cerrar) => {
     const vista = q('#artVista', box);
     const pintar = async () => {
       const a = arts[i], propio = vend ? precioCliente(a, vend.doc) : null;
@@ -357,6 +377,7 @@ function verArticulo(arts, i0, { cliente, mostrarCantidad = !cliente, pedir = nu
         if (guardarPrecios({ precios: { [claveArt(a)]: v } })) { vend.doc = preciosDe(S.syncCfg().persona); toast(v && v < a.precio ? 'Guardado, pero es menor de lo que te cuesta' : v ? 'Tu precio quedó guardado' : 'Se usará tu margen general', v && v < a.precio); pintar(); repintar?.(); }
       });
       if (a.fotoId) { const f = await obtenerFoto(a.fotoId); const img = q('#artImg', box); if (f && img) { img.src = f.img || f.mini; img.hidden = false; img.parentElement.classList.add('con-foto'); } }
+      q('.art-cerrar', box)?.addEventListener('click', cerrar);
       q('#artAnt', box)?.addEventListener('click', () => mover(-1));
       q('#artSig', box)?.addEventListener('click', () => mover(1));
       q('#artCompartir', box).onclick = () => compartir(a, vend && propio ? propio : a.precio);

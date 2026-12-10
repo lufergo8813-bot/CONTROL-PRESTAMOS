@@ -393,8 +393,13 @@ body.modo-cliente main { padding-bottom: 40px; }
 .art-tallas div small { margin-left: 6px; color: var(--suave); font-weight: 700; }
 @media (prefers-reduced-motion: reduce) { .cat-card { transition: none; } }
 .cat-tag.oculto { top: auto; bottom: 10px; color: var(--suave); }
-.cat-cats { margin: -4px 0 14px; }
-body.modo-cliente .cat-cats { margin-top: 0; }
+.cat-cats-wrap { position: relative; margin: -4px -16px 14px; }
+.cat-cats { margin: 0; padding: 6px 16px 14px; scroll-padding: 0 16px; -webkit-overflow-scrolling: touch; overscroll-behavior-x: contain; scrollbar-width: thin; }
+.cat-cats button { flex: 0 0 auto; }
+.cat-flecha { position: absolute; top: 6px; z-index: 2; width: 38px; height: 34px; border: 0; border-radius: 17px; background: var(--tinta); color: #fff; font: 800 22px/1 var(--fuente); cursor: pointer; box-shadow: 0 2px 8px rgba(0,0,0,.25); }
+.cat-flecha.izq { left: 4px; }
+.cat-flecha.der { right: 4px; }
+body.modo-cliente .cat-cats-wrap { margin-top: 0; }
 .cat-tag.kit { color: var(--lav-osc); }
 .cat-precio small, .art-precio small { font-size: 12px; font-weight: 700; color: var(--suave); }
 .cat-propio { font-size: 13px; font-weight: 800; color: #1f7a55; }
