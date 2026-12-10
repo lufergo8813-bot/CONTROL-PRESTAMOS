@@ -7,7 +7,7 @@ export const ROLES = {
   admin: { label: 'Administradora', desc: 'Todo, incluidos usuarios y dispositivos.' },
   socio: { label: 'Socia / socio', desc: 'Todos los datos del negocio, sin administrar usuarios.' },
   inventario: { label: 'Inventario', desc: 'Solo el inventario y la auditoría. No ve préstamos, personas ni montos.' },
-  vendedor: { label: 'Vendedor', desc: 'Solo la mercancía que tiene en consignación (sin tu costo). Reporta ventas y devoluciones que tú confirmas.' },
+  vendedor: { label: 'Vendedor', desc: 'Solo la mercancía que tiene en consignación (sin tu costo). Reporta ventas y devoluciones que tú confirmas. El catálogo general solo lo ve si le das permiso.' },
 };
 const nombrePersona = id => S.obtener('personas', id)?.nombre || 'persona no encontrada';
 
@@ -38,7 +38,8 @@ export async function seccionUsuarios(cont, repintar) {
   cont.innerHTML = `
     <h3 style="margin:8px 0 6px">Personas con acceso</h3>
     <div class="lista" style="box-shadow:none;padding:0">${usuarios.map(u => `<div class="fila">${avatar(u.nombre || u.email)}
-      <div class="cuerpo"><div class="t1">${esc(u.nombre || u.email)}</div><div class="t2">${esc(u.email)} · <span class="chip ${u.rol === 'admin' ? 't-lav' : u.rol === 'socio' ? 'done' : 't-durazno'}">${ROLES[u.rol]?.label || u.rol}</span>${u.rol === 'vendedor' && u.persona_id ? ' · ' + esc(nombrePersona(u.persona_id)) : ''}${u.rol === 'vendedor' && u.persona_id ? ` · <a href="#/ver-vendedor/${esc(u.persona_id)}">Ver como este vendedor</a>` : ''}${u.activo ? '' : ' <span class="chip bad">Sin acceso</span>'}<br>Última actividad: ${hace(actividad(u.user_id))}${u.ultimo_ingreso ? ` · entró con contraseña ${hace(u.ultimo_ingreso)}` : ''}</div></div>
+      <div class="cuerpo"><div class="t1">${esc(u.nombre || u.email)}</div><div class="t2">${esc(u.email)} · <span class="chip ${u.rol === 'admin' ? 't-lav' : u.rol === 'socio' ? 'done' : 't-durazno'}">${ROLES[u.rol]?.label || u.rol}</span>${u.rol === 'vendedor' && u.persona_id ? ' · ' + esc(nombrePersona(u.persona_id)) : ''}${u.rol === 'vendedor' && u.persona_id ? ` · <a href="#/ver-vendedor/${esc(u.persona_id)}">Ver como este vendedor</a>` : ''}${u.activo ? '' : ' <span class="chip bad">Sin acceso</span>'}<br>Última actividad: ${hace(actividad(u.user_id))}${u.ultimo_ingreso ? ` · entró con contraseña ${hace(u.ultimo_ingreso)}` : ''}
+        ${u.rol === 'vendedor' && u.persona_id && S.obtener('personas', u.persona_id) ? `<label class="check" style="margin-top:6px"><input type="checkbox" data-permcat="${esc(u.persona_id)}" ${S.obtener('personas', u.persona_id).catalogoGeneral ? 'checked' : ''}> Puede ver el catálogo general y pedir artículos</label>` : ''}</div></div>
       ${u.rol === 'admin' ? '' : u.activo ? `<button class="btn sm dan" data-quitar="${u.user_id}" data-nombre="${esc(u.nombre || u.email)}">Quitar acceso</button>` : `<button class="btn sm" data-reactivar="${esc(u.email)}" data-rol="${u.rol}" data-persona="${esc(u.persona_id || '')}" data-nombre="${esc(u.nombre || '')}">Dar acceso de nuevo</button>`}</div>`).join('')}</div>
     <div class="acciones"><button class="btn sm pri" id="darAcceso">${icon('mas')}Dar acceso a una persona</button></div>
     <h3 style="margin:18px 0 6px">Dispositivos conectados (${sesiones.length})</h3>
@@ -49,6 +50,11 @@ export async function seccionUsuarios(cont, repintar) {
     <p class="hint">Al desconectar un dispositivo, deja de sincronizar en menos de una hora y deberá escribir la contraseña de nuevo. Al quitar el acceso a una persona, pierde el acceso a los datos de inmediato y se cierran todos sus dispositivos. Los datos que ya tenía en su dispositivo no se pueden borrar a distancia.</p>
     <div class="acciones"><button class="btn sm ghost" id="recargarUs">Actualizar lista</button></div>`;
   q('#recargarUs', cont).onclick = () => seccionUsuarios(cont, repintar);
+  qa('[data-permcat]', cont).forEach(c => (c.onchange = () => {
+    const per = S.obtener('personas', c.dataset.permcat); if (!per) return;
+    S.guardar('personas', { ...per, catalogoGeneral: c.checked });
+    toast(c.checked ? `${per.nombre} ya puede ver el catálogo general` : `${per.nombre} solo verá su mercancía`);
+  }));
   q('#darAcceso', cont).onclick = () => dialogoDarAcceso({}, () => seccionUsuarios(cont, repintar));
   qa('[data-reactivar]', cont).forEach(b => (b.onclick = () => dialogoDarAcceso({ email: b.dataset.reactivar, rol: b.dataset.rol, nombre: b.dataset.nombre, persona: b.dataset.persona }, () => seccionUsuarios(cont, repintar))));
   qa('[data-quitar]', cont).forEach(b => (b.onclick = async () => {

@@ -33,7 +33,7 @@ export function articuloKitV(k, lib) {
   const disponibles = items.length ? Math.max(0, Math.min(...items.map(it => Math.floor(tieneItem(lib, it) / Number(it.cantidad || 1))))) : 0;
   const faltan = items.map(it => ({ ...it, falta: Math.max(0, Number(it.cantidad || 1) - tieneItem(lib, it)) })).filter(it => it.falta > 0);
   return { productoId: claveKitV(k), esKitVend: true, kitV: k, nombre: k.nombre, precio: items.reduce((s, it) => s + Number(it.precioBase || 0) * Number(it.cantidad || 1), 0),
-    fotos: items.map(it => it.fotoId).filter(Boolean).slice(0, 4), fotoId: null, usado: false, categoria: 'Mis kits', tallasOrden: [], total: disponibles, faltan,
+    fotos: items.map(it => it.fotoId).filter(Boolean).slice(0, 4), fotoId: null, usado: false, categoria: 'Kits', tallasOrden: [], total: disponibles, faltan,
     contenido: items.map(it => `${it.nombre}${it.talla ? ` (talla ${it.talla})` : ''} × ${it.cantidad}`) };
 }
 

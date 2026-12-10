@@ -17,13 +17,14 @@ async function tx(modo, fn) {
   return new Promise((ok, mal) => {
     const t = db.transaction(ST, modo), st = t.objectStore(ST);
     const res = fn(st);
-    t.oncomplete = () => ok(res?.result ?? res);
+    // una petición (IDBRequest) devuelve su resultado, aunque sea vacío; nunca la petición misma
+    t.oncomplete = () => ok(res && typeof res === 'object' && 'readyState' in res ? res.result : res);
     t.onerror = () => mal(t.error);
   });
 }
 const cache = new Map();
 /** Foto ya cargada en memoria (sin esperar), o null. */
-export const fotoLista = id => (id && cache.get(id)) || null;
+export const fotoLista = id => { const f = id && cache.get(id); return f && (f.img || f.mini) ? f : null; };
 
 /** Reduce una imagen (archivo o dataURL) a JPEG con lado máximo `max`. */
 export function comprimir(src, max = 800, calidad = 0.72) {

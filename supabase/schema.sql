@@ -1,5 +1,5 @@
 -- =====================================================================
--- Control de Préstamos: base de datos de sincronización (versión 10: precio protegido para inventario; usuarios, permisos, vendedores con catálogo general, pedidos y precios propios, kits, ventas directas y propietarios)
+-- Control de Préstamos: base de datos de sincronización (versión 11: catálogo general por vendedor; precio protegido para inventario; usuarios, permisos, vendedores con catálogo general, pedidos y precios propios, kits, ventas directas y propietarios)
 -- Ejecutar en Supabase: SQL Editor > New query > pegar TODO > Run.
 -- Se puede ejecutar varias veces: no borra datos.
 -- La administradora es el PRIMER usuario creado en Authentication > Users.
@@ -82,6 +82,15 @@ language sql stable security definer set search_path = public as $$
 $$;
 
 -- ¿Puede el usuario actual leer o escribir este registro?
+-- ¿El vendedor (persona) tiene permiso para el catálogo general? Lo da la administradora en Usuarios.
+create or replace function public.ve_catalogo(p_persona text, p_owner uuid) returns boolean
+language sql stable security definer set search_path = public as $$
+  select exists (select 1 from public.registros p where p.id = p_persona and p.user_id = p_owner and p.coleccion = 'personas'
+    and not p.deleted and coalesce((p.data->>'catalogoGeneral')::boolean, false));
+$$;
+revoke all on function public.ve_catalogo(text, uuid) from public, anon;
+grant execute on function public.ve_catalogo(text, uuid) to authenticated;
+
 create or replace function public.puede_reg(p_id text, p_coleccion text, p_data jsonb, p_owner uuid, p_escribir boolean) returns boolean
 language plpgsql stable security definer set search_path = public as $$
 declare
@@ -95,7 +104,7 @@ begin
   if p_coleccion = 'vista_vendedor' then
     if p_data->>'tipo' = 'catalogo' then
       if r in ('admin', 'socio') then return true; end if;
-      return r = 'vendedor' and not p_escribir and public.persona_de(auth.uid()) is not null;
+      return r = 'vendedor' and not p_escribir and public.ve_catalogo(public.persona_de(auth.uid()), p_owner);
     end if;
     if p_escribir or r <> 'vendedor' then return false; end if;
     pid := public.persona_de(auth.uid());
@@ -130,8 +139,8 @@ begin
       return exists (select 1 from public.registros r2 where r2.user_id = p_owner and r2.coleccion = 'prestamos' and not r2.deleted
         and r2.data->>'clase' = 'consignacion' and r2.data->>'personaId' = pid
         and r2.data->'productos' @> jsonb_build_array(jsonb_build_object('fotoId', p_id)))
-        or exists (select 1 from public.registros r3 where r3.user_id = p_owner and r3.coleccion = 'vista_vendedor' and not r3.deleted
-        and r3.data->>'tipo' = 'catalogo' and r3.data->>'fotoId' = p_id);
+        or (public.ve_catalogo(pid, p_owner) and exists (select 1 from public.registros r3 where r3.user_id = p_owner and r3.coleccion = 'vista_vendedor' and not r3.deleted
+        and r3.data->>'tipo' = 'catalogo' and r3.data->>'fotoId' = p_id));
     end if;
   end if;
   return false;
@@ -188,6 +197,11 @@ begin
         from jsonb_array_elements(coalesce(new.data->'productos', '[]'::jsonb)) with ordinality as t(e, o)), '[]'::jsonb))),
       new.updated_at, new.deleted)
     on conflict (id) do update set data = excluded.data, updated_at = excluded.updated_at, deleted = excluded.deleted;
+  elsif new.coleccion = 'personas' then
+    insert into public.registros (id, user_id, coleccion, data, updated_at, deleted)
+    values ('vvp:' || new.id, new.user_id, 'vista_vendedor', jsonb_build_object('tipo', 'permisos', 'personaId', new.id,
+      'catalogoGeneral', coalesce((new.data->>'catalogoGeneral')::boolean, false)), new.updated_at, new.deleted)
+    on conflict (id) do update set data = excluded.data, updated_at = excluded.updated_at, deleted = excluded.deleted;
   elsif new.coleccion = 'ajustes' then
     insert into public.registros (id, user_id, coleccion, data, updated_at, deleted)
     values ('vvaj:' || new.user_id, new.user_id, 'vista_vendedor', jsonb_strip_nulls(jsonb_build_object(
@@ -216,9 +230,9 @@ for each row when (new.coleccion = 'productos') execute function public.proteger
 
 drop trigger if exists trg_espejo_vendedor on public.registros;
 create trigger trg_espejo_vendedor after insert or update on public.registros
-for each row when (new.coleccion in ('prestamos', 'ajustes')) execute function public.espejo_vendedor();
+for each row when (new.coleccion in ('prestamos', 'ajustes', 'personas')) execute function public.espejo_vendedor();
 -- crear la vista para lo que ya existe
-update public.registros set updated_at = updated_at where coleccion = 'ajustes' or (coleccion = 'prestamos' and data->>'clase' = 'consignacion');
+update public.registros set updated_at = updated_at where coleccion in ('ajustes', 'personas') or (coleccion = 'prestamos' and data->>'clase' = 'consignacion');
 -- Sin política de DELETE: los borrados son lógicos (deleted = true).
 revoke all on public.registros from anon;
 grant select, insert, update on public.registros to authenticated;

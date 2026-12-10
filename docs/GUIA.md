@@ -149,6 +149,14 @@ La primera persona creada en Supabase es la **administradora**. Solo ella ve a t
 ### Costo estimado (versión 2.9.1)
 - Los productos cuyo costo se calculó con precios de internet muestran la etiqueta **Costo estimado** y, al abrirlos, de dónde salió el precio. Al escribir el costo real (en pesos o en dólares) deja de ser estimado.
 
+### Permiso de catálogo por vendedor y vista en dos secciones (versión 2.13)
+- El catálogo general ya no es para todos los vendedores: en **Más → Usuarios**, cada vendedor tiene la casilla "Puede ver el catálogo general y pedir artículos". Empiezan sin permiso. En Supabase hay una regla que no le entrega esos datos a un vendedor sin permiso.
+- El vendedor ve una sola pestaña **Catálogo** con dos secciones: arriba **Tu mercancía** (fondo verde, etiqueta "Tienes N", y sus kits) y abajo **Para pedir** (borde punteado, botón "Pedir" en la tarjeta, y "Ya tienes N" si ya tiene algunas).
+- En "Mostrar a un cliente" salen **Disponible** y **Disponible por encargo**, sin cantidades ni botones de pedido.
+- Los kits del vendedor que ya puede armar completos van en "Tu mercancía"; los que aún no, en "Para pedir" con el botón "Pedir lo que falta", y al cliente se le muestran como encargo con el precio del vendedor (si lo que falta se puede pedir). Un vendedor sin permiso solo arma kits con su propia mercancía.
+- **Ver como vendedor** lista a todos tus vendedores (personas con usuario de vendedor), tengan o no mercancía, con su número de consignaciones y si tienen el catálogo general.
+- Se corrigió un error por el que una foto que aún no había llegado al dispositivo no aparecía hasta recargar la app.
+
 ### Catálogo general y pedidos (versión 2.9)
 - **Tú y tu socia:** Más → **Catálogo** (o Inventario → Ver catálogo). Muestra todo lo que hay en bodega con fotos grandes, cantidad disponible y cuánto hay en consignación, con filtro por categoría y **Mostrar a un cliente** (oculta cantidades).
 - **Vendedores:** su app tiene tres pestañas: **Lo que tengo** (su consignación), **Catálogo general** (todo lo disponible, sin cantidades, costos ni propietarios) y **Mi cuenta**.

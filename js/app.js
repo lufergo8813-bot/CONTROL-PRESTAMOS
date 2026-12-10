@@ -526,7 +526,7 @@ function vistaAjustes() {
   ${S.rol() === 'admin' ? sec('personas', 'lav-cl', 'Usuarios y dispositivos', '<div id="usuariosCont"></div>', 'usuarios') : ''}
   ${sec('respaldo', 'mant', 'Copia de seguridad', `<p class="muted">Descarga una copia de tus datos de vez en cuando. Al importar, se combinan con los actuales; no se borra nada.</p>
     <div class="acciones"><button class="btn" id="exp">${icon('respaldo')}Descargar copia</button><label class="btn" style="margin:0">Importar copia<input type="file" id="imp" accept=".json,application/json" hidden></label></div>`)}
-  <p class="muted" style="text-align:center">Versión 2.12.3. En este dispositivo: ${S.listar('prestamos').length} operaciones y ${S.listar('abonos').length} movimientos.</p>`;
+  <p class="muted" style="text-align:center">Versión 2.13. En este dispositivo: ${S.listar('prestamos').length} operaciones y ${S.listar('abonos').length} movimientos.</p>`;
 
   if (location.hash.includes('#recordatorios')) setTimeout(() => q('#recordatorios')?.scrollIntoView(), 50);
   // Los ajustes se guardan solos al cambiar cada campo (y también con el botón).
@@ -627,13 +627,27 @@ setTimeout(() => {
 }, 2500);
 
 /** Elegir a qué vendedor (persona con consignaciones) ver en la vista previa. */
-function elegirVistaVendedor() {
-  const ps = personasConConsignacion();
-  if (ps.length === 1) return (location.hash = '#/ver-vendedor/' + ps[0].id);
-  $app.innerHTML = `<a class="volver" href="#/mas">${icon('atras')}Más</a>
-    <div class="cabecera"><div><h1>Ver como vendedor</h1><p>Elige a quién le entregaste mercancía para ver su app tal como la ve: el catálogo para clientes y su cuenta.</p></div></div>
-    ${ps.length ? `<div class="lista">${ps.map(x => `<a class="fila" href="#/ver-vendedor/${x.id}">${avatar(x.nombre)}<div class="cuerpo"><div class="t1">${esc(x.nombre)}</div><div class="t2">${x.n} consignación(es)</div></div><div class="lado">Ver</div></a>`).join('')}</div>`
-      : `<div class="panel">${vacio('caja', 'Todavía no has entregado mercancía en consignación. Cuando lo hagas, podrás ver aquí cómo la ve cada vendedor.')}</div>`}`;
+async function elegirVistaVendedor() {
+  const conMerc = new Map(personasConConsignacion().map(x => [x.id, x.n]));
+  const pintarLista = (vendedores, nota = '') => {
+    $app.innerHTML = `<a class="volver" href="#/mas">${icon('atras')}Más</a>
+    <div class="cabecera"><div><h1>Ver como vendedor</h1><p>Elige un vendedor para ver su app tal como la ve: su catálogo, lo que puede pedir, sus kits y su cuenta.</p></div></div>
+    ${nota ? `<p class="hint">${nota}</p>` : ''}
+    ${vendedores.length ? `<div class="lista">${vendedores.map(v => `<a class="fila" href="#/ver-vendedor/${esc(v.id)}">${avatar(v.nombre)}<div class="cuerpo"><div class="t1">${esc(v.nombre)}${v.activo === false ? ' <span class="chip bad">Sin acceso</span>' : ''}</div>
+      <div class="t2">${conMerc.get(v.id) ? `${conMerc.get(v.id)} consignación(es)` : 'Sin mercancía asignada'} · ${S.obtener('personas', v.id)?.catalogoGeneral ? 'con catálogo general' : 'sin catálogo general'}</div></div><span class="muted" style="font-size:22px">›</span></a>`).join('')}</div>`
+      : `<div class="panel">${vacio('persona', 'Todavía no tienes vendedores. Dale acceso a una persona con el rol Vendedor en Más → Usuarios.')}</div>`}`;
+  };
+  // los vendedores son las personas con usuario de rol vendedor; también quienes ya tienen mercancía en consignación
+  const base = () => [...conMerc.keys()].map(id => ({ id, nombre: S.obtener('personas', id)?.nombre || 'Persona' }));
+  if (!S.syncActiva()) return pintarLista(base(), 'Activa la sincronización para ver también a los vendedores que aún no tienen mercancía.');
+  $app.innerHTML = `<a class="volver" href="#/mas">${icon('atras')}Más</a><p class="muted">Cargando vendedores…</p>`;
+  try {
+    const us = await S.rpc('usuarios_del_espacio');
+    const m = new Map();
+    for (const u of us) if (u.rol === 'vendedor' && u.persona_id) m.set(u.persona_id, { id: u.persona_id, nombre: S.obtener('personas', u.persona_id)?.nombre || u.nombre || u.email, activo: u.activo });
+    for (const v of base()) if (!m.has(v.id)) m.set(v.id, v);
+    if (location.hash.startsWith('#/ver-vendedor')) pintarLista([...m.values()].sort((a, b) => a.nombre.localeCompare(b.nombre)));
+  } catch (e) { pintarLista(base(), `No se pudo cargar la lista de usuarios (${esc(e.message)}); se muestran solo los que tienen mercancía.`); }
 }
 
 // ---------- CATÁLOGO (administradora y socia) ----------

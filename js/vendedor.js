@@ -11,6 +11,12 @@ import * as KV from './kits-vendedor.js';
 export const TIPO_REPORTE = { venta: 'Venta', devolucion: 'Devolución' };
 export const reportesDe = id => S.listar('reportes').filter(r => r.prestamoId === id);
 export const reportesPendientes = () => S.listar('reportes').filter(r => r.estado === 'pendiente' && r.tipo !== 'pedido');
+/** ¿Este vendedor tiene permiso para ver el catálogo general? (lo da la administradora en Usuarios) */
+export function puedeVerCatalogo(pid, preview = false) {
+  if (!pid) return false;
+  if (preview) return S.ajustes().catalogoVendedores !== false && !!S.obtener('personas', pid)?.catalogoGeneral;
+  return !!S.listar('vista_vendedor').find(v => v.tipo === 'permisos' && v.personaId === pid)?.catalogoGeneral;
+}
 export const pedidosPendientes = () => S.listar('reportes').filter(r => r.estado === 'pendiente' && r.tipo === 'pedido');
 /** Artículos del catálogo general publicado para los vendedores. */
 const articulosGenerales = () => S.listar('vista_vendedor').filter(v => v.tipo === 'catalogo')
@@ -60,7 +66,7 @@ export function vistaVendedor(opts = {}) {
   }).sort((a, b) => String(a.p.fechaLimite).localeCompare(String(b.p.fechaLimite)));
   const activas = lista.filter(x => x.e.estado !== 'pagado' || x.enPoder > 0 || x.repPend.length);
   const terminadas = lista.filter(x => !activas.includes(x));
-  const nombre = lista[0]?.p.personaNombre || S.syncCfg().nombre || '';
+  const nombre = lista[0]?.p.personaNombre || (preview ? S.obtener('personas', preview)?.nombre : S.syncCfg().nombre) || '';
   const sc = C.scorePersona(lista.map(x => ({ prestamo: x.p, abonos: x.movs })), hoy, dec());
   const sum = f => activas.reduce((s, x) => s + f(x), 0);
 
@@ -69,9 +75,10 @@ export function vistaVendedor(opts = {}) {
   const banner = preview ? `<div class="preview-bar"><span>${icon('persona')}<b>Vista previa como ${esc(persona(preview).nombre)}</b><small>Así ve la app este vendedor. Aquí no se guardan reportes.</small></span>
     <select id="pvPersona" aria-label="Ver como">${personasConConsignacion().map(x => `<option value="${x.id}" ${x.id === preview ? 'selected' : ''}>${esc(x.nombre)}</option>`).join('')}</select><a class="btn sm" href="#/mas">Salir</a></div>` : '';
   // En la vista previa, el catálogo general es el que se publicaría (calculado aquí mismo)
-  const generales = preview ? (S.ajustes().catalogoVendedores !== false ? (opts.generales || []) : []) : articulosGenerales();
-  if (pestanaVend === 'general' && !generales.length) pestanaVend = 'catalogo';
-  const tabs = `<div class="tabs vend-tabs" role="tablist"><button data-vtab="catalogo" class="${pestanaVend === 'catalogo' ? 'on' : ''}">${icon('caja')}Lo que tengo</button>${generales.length ? `<button data-vtab="general" class="${pestanaVend === 'general' ? 'on' : ''}">${icon('lista')}Catálogo general</button>` : ''}<button data-vtab="cuenta" class="${pestanaVend === 'cuenta' ? 'on' : ''}">${icon('dinero')}Mi cuenta</button></div>`;
+  const permiso = puedeVerCatalogo(preview || S.syncCfg().persona, !!preview);
+  const generales = !permiso ? [] : preview ? (opts.generales || []) : articulosGenerales();
+  if (pestanaVend === 'general') pestanaVend = 'catalogo';
+  const tabs = `<div class="tabs vend-tabs" role="tablist"><button data-vtab="catalogo" class="${pestanaVend === 'catalogo' ? 'on' : ''}">${icon('caja')}Catálogo</button><button data-vtab="cuenta" class="${pestanaVend === 'cuenta' ? 'on' : ''}">${icon('dinero')}Mi cuenta</button></div>`;
   const enlazar = () => {
     qa('[data-vtab]').forEach(b => (b.onclick = () => { pestanaVend = b.dataset.vtab; modoCliente = false; repintar(); }));
     q('#pvPersona')?.addEventListener('change', e => { location.hash = '#/ver-vendedor/' + e.target.value; });
@@ -81,17 +88,21 @@ export function vistaVendedor(opts = {}) {
   if (pestanaVend === 'catalogo') {
     const asignados = lista.filter(x => x.e.estado !== 'pagado' || x.enPoder > 0);
     const propios = articulosCatalogo(asignados), lib = KV.libres(asignados);
-    const kitsV = (vend.doc?.kits || []).map(k => KV.articuloKitV(k, lib)).filter(a => !modoCliente || a.total > 0);
+    const kitsV = (vend.doc?.kits || []).map(k => KV.articuloKitV(k, lib));
+    // un kit completo se vende ya; uno incompleto va a "Para pedir" (al cliente, como encargo si lo que falta se puede pedir)
+    const pedibles = new Set(generales.map(g => g.productoId));
+    const kitsListos = kitsV.filter(a => a.total > 0), kitsFaltan = kitsV.filter(a => !(a.total > 0) && (!modoCliente || a.faltan.every(it => it.productoId && pedibles.has(it.productoId))));
     const editarKV = k => KV.editarKitV(k, { arts: [...propios, ...generales], doc: preciosDe(S.syncCfg().persona), guardar: guardarPrecios, despues: repintar });
-    vistaCatalogo({ arts: [...kitsV, ...propios], banner, tabs, repintar, vend,
+    const tiene = new Map(propios.filter(a => a.productoId).map(a => [a.productoId, a.total]));
+    const paraPedir = generales.map(g => ({ ...g, yaTienes: tiene.get(g.productoId) || 0 })).filter(g => !modoCliente || !g.yaTienes);
+    vistaCatalogo({ secciones: [
+        { id: 'mia', titulo: modoCliente ? 'Disponible' : 'Tu mercancía', ayuda: modoCliente ? '' : 'Lo que tienes para vender ya.', arts: [...kitsListos, ...propios] },
+        { id: 'pedir', titulo: modoCliente ? 'Disponible por encargo' : 'Para pedir', ayuda: modoCliente ? 'Se consigue en pocos días.' : 'No lo tienes: tócalo y pídelo.', arts: [...kitsFaltan, ...paraPedir] }],
+      pedir: a => (preview ? toast('Es una vista previa: el vendedor pide desde su propia app', true) : dialogoPedido(a)),
+      banner, tabs, repintar, vend,
       armarKit: vend.editable ? () => editarKV(null) : null,
-      kitAcciones: vend.editable ? { editar: a => editarKV(a.kitV), reportar: a => KV.reportarVentaKit(a, asignados, { despues: repintar }), pedir: a => KV.pedirFaltantes(a, generales) } : null, titulo: 'Lo que tengo', intro: `${primer} son los artículos que tienes para vender. Toca uno para verlo en grande.`, mostrarCantidad: true,
-      vacioTxt: asignados.length ? 'Ya vendiste o devolviste toda la mercancía. ¡Buen trabajo!' : `Todavía no tienes mercancía asignada.${generales.length ? ' Mira el catálogo general y pide lo que necesites.' : ''}` });
-    enlazar(); return;
-  }
-  if (pestanaVend === 'general') {
-    vistaCatalogo({ arts: generales, banner, tabs, repintar, vend, titulo: 'Catálogo general', intro: 'Toda la mercancía disponible. Si un cliente quiere algo que no tienes, tócalo y pídelo.', mostrarCantidad: false,
-      pedir: a => (preview ? toast('Es una vista previa: el vendedor pide desde su propia app', true) : dialogoPedido(a)) });
+      kitAcciones: vend.editable ? { editar: a => editarKV(a.kitV), reportar: a => KV.reportarVentaKit(a, asignados, { despues: repintar }), pedir: a => KV.pedirFaltantes(a, generales) } : null, titulo: 'Catálogo', intro: generales.length ? `${primer} son los artículos que tienes para vender; abajo, lo que puedes pedir.` : `${primer} son los artículos que tienes para vender. Toca uno para verlo en grande.`, mostrarCantidad: true,
+      vacioTxt: asignados.length ? 'Ya vendiste o devolviste toda la mercancía. ¡Buen trabajo!' : 'Todavía no tienes mercancía asignada.' });
     enlazar(); return;
   }
   $app.innerHTML = `${banner}<div class="cabecera"><div><h1>${nombre ? 'Hola, ' + esc(nombre.split(' ')[0]) : 'Mi mercancía'}</h1><p>Lo que tienes en consignación. Reporta aquí lo que vendas o devuelvas.</p></div></div>${tabs}
@@ -307,8 +318,9 @@ function enlazarCategorias() {
  * Catálogo visual (fotos grandes, modo cliente, buscar, categorías y compartir).
  * arts: [{ nombre, precio, fotoId, usado, categoria, tallasOrden: [[talla, n|null]], total|null, enConsignacion? }]
  */
-export function vistaCatalogo({ arts: todos, banner = '', tabs = '', repintar, titulo = 'Catálogo', intro = '', mostrarCantidad = true, pedir = null, vacioTxt = 'No hay artículos disponibles.', volver = '', vend = null, preciosVend = false, armarKit = null, kitAcciones = null }) {
+export function vistaCatalogo({ arts: artsPlanos = [], secciones = null, banner = '', tabs = '', repintar, titulo = 'Catálogo', intro = '', mostrarCantidad = true, pedir = null, vacioTxt = 'No hay artículos disponibles.', volver = '', vend = null, preciosVend = false, armarKit = null, kitAcciones = null }) {
   const pc = a => (vend ? precioCliente(a, vend.doc) : null);
+  const todos = secciones ? secciones.flatMap(sc => sc.arts.map(a => ({ ...a, __sec: sc.id }))) : artsPlanos;
   document.body.classList.toggle('modo-cliente', modoCliente);
   const filtro = buscarCat.trim().toLowerCase();
   const cats = [...new Set(todos.map(a => a.categoria).filter(Boolean))].sort((a, b) => a.localeCompare(b));
@@ -323,15 +335,18 @@ export function vistaCatalogo({ arts: todos, banner = '', tabs = '', repintar, t
         <label class="cat-buscar">${icon('buscar')}<input id="catBuscar" type="search" placeholder="Buscar artículo o talla" value="${esc(buscarCat)}" aria-label="Buscar en el catálogo"></label>
         ${modoCliente ? '' : `${vend?.editable ? `<button class="btn" id="misPrecios">${icon('dinero')}Mis precios</button>` : ''}<button class="btn pri" id="modoCliente">${icon('persona')}Mostrar a un cliente</button>`}</div>
       ${cats.length > 1 ? `<div class="cat-cats-wrap"><button type="button" class="cat-flecha izq" id="catIzq" aria-label="Ver categorías anteriores" hidden>‹</button><div class="filtros cat-cats" id="catCats"><button data-catf="" class="${!catFiltro ? 'on' : ''}">Todo</button>${cats.map(c => `<button data-catf="${esc(c)}" class="${catFiltro === c ? 'on' : ''}">${esc(c)}</button>`).join('')}</div><button type="button" class="cat-flecha der" id="catDer" aria-label="Ver más categorías" hidden>›</button></div>` : ''}
-      ${arts.length ? `<div class="cat-grid">${arts.map((a, i) => { const propio = pc(a), visible = modoCliente && propio ? propio : a.precio; return `<button class="cat-card" data-art="${i}" aria-label="${esc(a.nombre)}, ${esc(money(visible))}">
-          <span class="cat-foto ${fotosListas(a) ? 'con-foto' : ''}" style="--tono:${tono(a.nombre)}">${fotoArt(a)}<span class="cat-ini">${iniciales(a.nombre)}</span>${a.esKitVend ? '<span class="cat-tag kit">Mi kit</span>' : a.esKit ? '<span class="cat-tag kit">Kit</span>' : a.usado ? '<span class="cat-tag">Usado</span>' : ''}${a.esKitVend && !a.total && !modoCliente ? '<span class="cat-tag oculto">Te faltan artículos</span>' : ''}${a.oculto && !modoCliente ? '<span class="cat-tag oculto">Oculto a vendedores</span>' : ''}</span>
+      ${arts.length ? (secciones ? secciones.map(sc => { const idx = arts.map((a, i) => [a, i]).filter(([a]) => a.__sec === sc.id); return idx.length ? `<section class="cat-sec sec-${sc.id}"><div class="sec-tit"><h2>${esc(sc.titulo)}</h2>${sc.ayuda ? `<small>${esc(sc.ayuda)}</small>` : ''}</div><div class="cat-grid">${idx.map(([a, i]) => tarjeta(a, i)).join('')}</div></section>` : ''; }).join('')
+        : `<div class="cat-grid">${arts.map((a, i) => tarjeta(a, i)).join('')}</div>`)
+        : '<p class="muted" style="text-align:center;margin:30px 0">No hay artículos con esa búsqueda.</p>'}`
+      : `<div class="panel">${vacio('caja', vacioTxt)}</div>`}`;
+  function tarjeta(a, i) { const propio = pc(a), visible = modoCliente && propio ? propio : a.precio, mia = a.__sec === 'mia', paraPedir = a.__sec === 'pedir'; return `<button class="cat-card ${paraPedir ? 'pedir' : ''}" data-art="${i}" aria-label="${esc(a.nombre)}, ${esc(money(visible))}">
+          <span class="cat-foto ${fotosListas(a) ? 'con-foto' : ''}" style="--tono:${tono(a.nombre)}">${fotoArt(a)}<span class="cat-ini">${iniciales(a.nombre)}</span>${a.esKitVend ? `<span class="cat-tag kit">${modoCliente ? 'Kit' : 'Mi kit'}</span>` : a.esKit ? '<span class="cat-tag kit">Kit</span>' : a.usado ? '<span class="cat-tag">Usado</span>' : ''}${a.esKitVend && !a.total && !modoCliente ? '<span class="cat-tag oculto">Te faltan artículos</span>' : ''}${a.oculto && !modoCliente ? '<span class="cat-tag oculto">Oculto a vendedores</span>' : ''}${mia && !modoCliente && a.total > 0 && !a.esKitVend ? `<span class="cat-tag tienes">Tienes ${a.total}</span>` : ''}${paraPedir && modoCliente ? '<span class="cat-tag encargo">Por encargo</span>' : ''}</span>
           <span class="cat-info"><span class="cat-nombre">${esc(a.nombre)}</span><span class="cat-precio">${money(visible)}${vend && !modoCliente ? '<small> te cuesta</small>' : ''}</span>
             ${vend && !modoCliente && propio ? `<span class="cat-propio">Lo vendes a ${money(propio)}</span>` : ''}
             ${(a.esKit || a.esKitVend) && a.contenido?.length ? `<span class="cat-disp">${esc(a.contenido.length)} artículo(s)</span>` : ''}
             ${a.tallasOrden.length ? `<span class="cat-tallas">${a.tallasOrden.map(([t]) => `<span>${esc(t)}</span>`).join('')}</span>` : ''}
-            ${verCant && a.total != null ? `<span class="cat-disp">${a.total} disponible(s)${a.enConsignacion ? ` · ${a.enConsignacion} en consignación` : ''}</span>` : ''}</span></button>`; }).join('')}</div>`
-        : '<p class="muted" style="text-align:center;margin:30px 0">No hay artículos con esa búsqueda.</p>'}`
-      : `<div class="panel">${vacio('caja', vacioTxt)}</div>`}`;
+            ${verCant && a.total != null && !mia ? `<span class="cat-disp">${a.total} disponible(s)${a.enConsignacion ? ` · ${a.enConsignacion} en consignación` : ''}</span>` : ''}
+            ${paraPedir && !modoCliente ? `${a.yaTienes ? `<span class="cat-disp">Ya tienes ${a.yaTienes}</span>` : ''}${a.esKitVend ? (kitAcciones ? `<span class="cat-pedir" data-pedir="${i}" role="button" aria-label="Pedir lo que falta para ${esc(a.nombre)}">${icon('mas')}Pedir lo que falta</span>` : '') : pedir ? `<span class="cat-pedir" data-pedir="${i}" role="button" aria-label="Pedir ${esc(a.nombre)}">${icon('mas')}Pedir</span>` : ''}` : ''}</span></button>`; }
   pintarGrandes($app);
   q('#catBuscar')?.addEventListener('input', e => { buscarCat = e.target.value; const pos = e.target.selectionStart; repintar(); const inp = q('#catBuscar'); if (inp) { inp.focus(); inp.setSelectionRange(pos, pos); } });
   enlazarCategorias();
@@ -340,6 +355,7 @@ export function vistaCatalogo({ arts: todos, banner = '', tabs = '', repintar, t
   q('#modoCliente')?.addEventListener('click', () => { modoCliente = true; repintar(); window.scrollTo(0, 0); });
   q('#salirCliente')?.addEventListener('click', () => { modoCliente = false; repintar(); });
   $app.onclick = e => {
+    const pd = e.target.closest('[data-pedir]'); if (pd) { e.stopPropagation(); const a = arts[+pd.dataset.pedir]; return a.esKitVend ? kitAcciones?.pedir(a) : pedir?.(a); }
     const f = e.target.closest('[data-catf]'); if (f) { if (arrastrado) return; catFiltro = f.dataset.catf; verElegida = true; return repintar(); }
     const c = e.target.closest('[data-art]'); if (c) verArticulo(arts, +c.dataset.art, { cliente: modoCliente, mostrarCantidad: verCant, pedir: modoCliente ? null : pedir, vend, preciosVend: preciosVend && !modoCliente, repintar, kitAcciones: modoCliente ? null : kitAcciones });
   };
@@ -348,7 +364,7 @@ export function vistaCatalogo({ arts: todos, banner = '', tabs = '', repintar, t
 async function pintarGrandes(root) {
   await Promise.all([...root.querySelectorAll('img[data-grande-foto][hidden]')].map(async el => {
     const f = await obtenerFoto(el.dataset.grandeFoto);
-    if (f && el.isConnected) { el.src = f.img || f.mini; el.hidden = false; el.closest('.cat-foto, .art-foto')?.classList.add('con-foto'); }
+    if (f && (f.img || f.mini) && el.isConnected) { el.src = f.img || f.mini; el.hidden = false; el.closest('.cat-foto, .art-foto')?.classList.add('con-foto'); }
   }));
 }
 
@@ -370,8 +386,8 @@ function verArticulo(arts, i0, { cliente, mostrarCantidad = !cliente, pedir = nu
           ${(a.esKit || a.esKitVend) && a.contenido?.length ? `<div class="art-kit"><span class="muted">Este kit trae</span><ul>${a.contenido.map(c => `<li>${esc(c)}</li>`).join('')}</ul></div>` : ''}
           ${otros.length ? `<div class="art-kit"><span class="muted">Precio de tus vendedores al cliente</span><ul>${otros.map(([n, v]) => `<li>${esc(n)}: <b>${money(v)}</b>${v > a.precio ? ` <small class="muted">(+${money(v - a.precio)})</small>` : ''}</li>`).join('')}</ul></div>` : ''}
           ${a.tallasOrden.length ? `<div class="art-tallas"><span class="muted">Tallas disponibles</span><div>${a.tallasOrden.map(([t, n]) => `<span>${esc(t)}${mostrarCantidad && n != null ? `<small>${n}</small>` : ''}</span>`).join('')}</div></div>` : ''}
-          ${mostrarCantidad && a.total != null ? `<p class="muted">${a.total} disponible(s)${a.vence ? ' · vence ' + F(a.vence) : ''}</p>` : !cliente && a.total == null ? '<p class="muted">Disponible</p>' : ''}
-          <div class="acciones">${a.esKitVend && kitAcciones ? `${a.total > 0 ? `<button class="btn pri" id="kvVender">${icon('dinero')}Reportar venta del kit</button>` : ''}${a.faltan?.length ? `<button class="btn ${a.total > 0 ? '' : 'pri'}" id="kvPedir">${icon('mas')}Pedir lo que falta</button>` : ''}<button class="btn" id="kvEditar">${icon('editar')}Editar</button>` : ''}${pedir && !a.esKitVend ? `<button class="btn pri" id="artPedir">${icon('mas')}Pedir</button>` : ''}<button class="btn ${pedir ? '' : 'pri'}" id="artCompartir">${icon('correo')}Compartir</button>${arts.length > 1 ? `<span class="muted">${i + 1} de ${arts.length}</span>` : ''}</div></div>`;
+          ${mostrarCantidad && a.total != null ? `<p class="muted">${a.total} disponible(s)${a.vence ? ' · vence ' + F(a.vence) : ''}</p>` : a.__sec === 'pedir' ? `<p class="muted">${cliente ? 'Disponible por encargo' : a.yaTienes ? `Ya tienes ${a.yaTienes}; puedes pedir más.` : 'No lo tienes: puedes pedirlo.'}</p>` : !cliente && a.total == null ? '<p class="muted">Disponible</p>' : ''}
+          <div class="acciones">${a.esKitVend && kitAcciones ? `${a.total > 0 ? `<button class="btn pri" id="kvVender">${icon('dinero')}Reportar venta del kit</button>` : ''}${a.faltan?.length ? `<button class="btn ${a.total > 0 ? '' : 'pri'}" id="kvPedir">${icon('mas')}Pedir lo que falta</button>` : ''}<button class="btn" id="kvEditar">${icon('editar')}Editar</button>` : ''}${pedir && !a.esKitVend && a.__sec !== 'mia' ? `<button class="btn pri" id="artPedir">${icon('mas')}Pedir</button>` : ''}<button class="btn ${pedir ? '' : 'pri'}" id="artCompartir">${icon('correo')}Compartir</button>${arts.length > 1 ? `<span class="muted">${i + 1} de ${arts.length}</span>` : ''}</div></div>`;
       q('#artMio', box)?.addEventListener('submit', ev => {
         ev.preventDefault(); const v = Math.max(0, num(q('#artPv', box).value) || 0);
         if (guardarPrecios({ precios: { [claveArt(a)]: v } })) { vend.doc = preciosDe(S.syncCfg().persona); toast(v && v < a.precio ? 'Guardado, pero es menor de lo que te cuesta' : v ? 'Tu precio quedó guardado' : 'Se usará tu margen general', v && v < a.precio); pintar(); repintar?.(); }
