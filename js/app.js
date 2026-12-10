@@ -21,6 +21,7 @@ import { vistaPropietarios } from './propietarios-ui.js';
 import { vistaVendedor, vistaCatalogo, bloqueReportes, rechazarReporte, avisoReportesInicio, avisoPedidosInicio, enlazarPedidos, personasConConsignacion } from './vendedor.js';
 import { articulosInventario, programarPublicacion } from './catalogo.js';
 import { vistaKits } from './kits-ui.js';
+import { programarPreciosAuto } from './precios-ui.js';
 import { infoInventario } from './excel.js';
 import * as INV from './inventario.js';
 import { sincronizarAgenda, programarAgenda, estadoLocal } from './recordatorios.js';
@@ -80,7 +81,7 @@ setRender(pintar);
 window.addEventListener('hashchange', () => { cerrarModal(); pintar(); window.scrollTo(0, 0); });
 let renderPend;
 S.onChange(() => {
-  aplicarUsura(); pintarSync(); programarAgenda(); programarPublicacion();
+  aplicarUsura(); pintarSync(); programarAgenda(); programarPublicacion(); programarPreciosAuto();
   clearTimeout(renderPend);
   renderPend = setTimeout(() => { if (!q('[data-edit]') && q('#modal').hidden && !document.body.classList.contains('modo-cliente')) pintar(); }, 200);
 });
@@ -525,7 +526,7 @@ function vistaAjustes() {
   ${S.rol() === 'admin' ? sec('personas', 'lav-cl', 'Usuarios y dispositivos', '<div id="usuariosCont"></div>', 'usuarios') : ''}
   ${sec('respaldo', 'mant', 'Copia de seguridad', `<p class="muted">Descarga una copia de tus datos de vez en cuando. Al importar, se combinan con los actuales; no se borra nada.</p>
     <div class="acciones"><button class="btn" id="exp">${icon('respaldo')}Descargar copia</button><label class="btn" style="margin:0">Importar copia<input type="file" id="imp" accept=".json,application/json" hidden></label></div>`)}
-  <p class="muted" style="text-align:center">Versión 2.11. En este dispositivo: ${S.listar('prestamos').length} operaciones y ${S.listar('abonos').length} movimientos.</p>`;
+  <p class="muted" style="text-align:center">Versión 2.12.2. En este dispositivo: ${S.listar('prestamos').length} operaciones y ${S.listar('abonos').length} movimientos.</p>`;
 
   if (location.hash.includes('#recordatorios')) setTimeout(() => q('#recordatorios')?.scrollIntoView(), 50);
   // Los ajustes se guardan solos al cambiar cada campo (y también con el botón).

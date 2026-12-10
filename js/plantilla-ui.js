@@ -87,7 +87,7 @@ export function dialogoCarga(despues) {
       ${r.errores ? '<div class="alerta">Las filas con error no se cargarán. Puedes cargar las demás ahora y luego corregir el archivo y cargarlo otra vez: lo ya cargado no se duplica.</div>' : ''}
       <div class="tabla"><table><thead><tr><th>Fila</th><th>Producto</th><th>Estado</th><th class="num">Cant.</th><th>Detalle</th></tr></thead><tbody>
       ${plan.items.map(i => { const [c, t] = ESTADOS[i.estado]; const d = i.datos || {}; return `<tr><td>${i.fila}</td><td>${esc(i.nombre)}${d.lote ? `<br><small class="muted">lote ${esc(d.lote)}</small>` : ''}${d.vence ? `<br><small class="muted">vence ${F(d.vence)}</small>` : ''}</td>
-        <td><span class="chip ${c}">${t}</span>${fotoDe(i) ? ' 📷' : ''}</td><td class="num">${d.cantidad ?? ''}</td><td><small>${i.mensajes.map(esc).join('<br>')}${i.estado === 'nuevo_producto' && d.precio !== null ? `${i.mensajes.length ? '<br>' : ''}Precio ${money(d.precio)}` : ''}</small></td></tr>`; }).join('')}
+        <td><span class="chip ${c}">${t}</span>${fotoDe(i) ? ' 📷' : ''}</td><td class="num">${d.cantidad ?? ''}</td><td><small>${i.mensajes.map(esc).join('<br>')}${i.estado === 'nuevo_producto' && d.precio !== null && S.rol() !== 'inventario' ? `${i.mensajes.length ? '<br>' : ''}Precio ${money(d.precio)}` : ''}</small></td></tr>`; }).join('')}
       </tbody></table></div>`;
     const b = q('#cmOk', box); b.hidden = !cargables; b.innerHTML = `${icon('check')}Cargar ${cargables} fila(s)`;
   };
@@ -146,7 +146,7 @@ export function dialogoCarga(despues) {
           const p = S.obtener('productos', i.productoId); if (!p) continue;
           const extra = {};
           if (vacioV(p.costo) && d.costo > 0) extra.costo = d.costo;
-          if (vacioV(p.precio) && d.precio > 0) extra.precio = d.precio;
+          if (S.rol() !== 'inventario' && vacioV(p.precio) && d.precio > 0) extra.precio = d.precio;
           if (Object.keys(extra).length) { S.guardar('productos', { ...p, ...extra }); nc++; }
           continue;
         }
@@ -155,7 +155,7 @@ export function dialogoCarga(despues) {
         const id = i.productoId || creados.get(i.claveProducto);
         if (!id) {
           const fotoId = await subirFoto(i);
-          const g = S.guardar('productos', { ...clasif, nombre: d.nombre, referencia: d.referencia, codigoBarras: d.codigoBarras, categoria: d.categoria, costo: d.costo ?? '', precio: d.precio ?? 0, lotes: lote ? [lote] : [], fotoId });
+          const g = S.guardar('productos', { ...clasif, nombre: d.nombre, referencia: d.referencia, codigoBarras: d.codigoBarras, categoria: d.categoria, costo: d.costo ?? '', precio: S.rol() === 'inventario' ? '' : d.precio ?? 0, lotes: lote ? [lote] : [], fotoId });
           creados.set(i.claveProducto, g.id); np++; if (lote) nl++;
         } else {
           const p = S.obtener('productos', id); if (!p) continue;
@@ -163,7 +163,7 @@ export function dialogoCarga(despues) {
           if (!p.fotoId) { const fotoId = await subirFoto(i); if (fotoId) extra.fotoId = fotoId; }
           for (const k of ['referencia', 'codigoBarras', 'categoria']) if (!p[k] && d[k]) extra[k] = d[k];
           if (vacioV(p.costo) && d.costo > 0) extra.costo = d.costo;
-          if (vacioV(p.precio) && d.precio > 0) extra.precio = d.precio;
+          if (S.rol() !== 'inventario' && vacioV(p.precio) && d.precio > 0) extra.precio = d.precio;
           if (d.talla && !p.porTalla) extra.porTalla = true;
           S.guardar('productos', { ...p, ...extra, lotes: lote ? [...(p.lotes || []), lote] : p.lotes });
           if (lote) nl++;

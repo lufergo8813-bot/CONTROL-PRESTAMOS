@@ -119,6 +119,17 @@ La primera persona creada en Supabase es la **administradora**. Solo ella ve a t
 - **Mostrar a un cliente** deja solo el catálogo, sin menús ni cantidades ni deudas. En **Mi cuenta** está lo que debe, sus reportes y movimientos.
 - La administradora puede ver la app como cualquier vendedor en **Más → Ver como vendedor** (o desde Usuarios y dispositivos). Es solo una vista previa: no guarda reportes.
 
+### Precios de venta con % de ganancia (versión 2.12)
+- Inventario → **Precios con %**. Escribe una ganancia general y, si quieres, una por categoría (la categoría manda sobre la general). El % se suma al costo y el precio se redondea a la centena siguiente: costo $70.000 con 30% → $91.000.
+- Por defecto solo llena los productos sin precio; marca "Reemplazar también los precios que ya existen" para recalcular todos.
+- Antes de aplicar ves la lista con el costo, el precio de hoy y el nuevo, y puedes cambiar el % de un artículo en su fila (uno por uno).
+- No se calculan los productos sin costo ni los de propietarios por comisión (esos se ponen a mano). Los % quedan guardados para la próxima vez.
+- **Después de aplicar, el precio se mantiene solo** (versión 2.12.1): los productos nuevos sin precio y los que cambien de costo se recalculan con el % de su categoría (o el general). Lo hace la app de la administradora o la socia unos segundos después de cada cambio, también con lo que registre la persona de inventario.
+- Un precio escrito a mano en el producto (o en "Completar costos y precios", o en la plantilla de Excel) queda **fijo** y no se recalcula. Para volverlo automático, borra el precio en el producto.
+- En el formulario del producto, debajo del precio, dice si es automático (y con qué %) o fijo.
+- **La persona de inventario no puede cambiar el precio de venta** (versión 2.12.2): lo ve, pero no puede escribirlo; en "Completar costos" y en la plantilla de Excel su precio no se toma. El costo sí lo puede escribir. En Supabase hay una regla que conserva el precio aunque llegue cambiado desde ese usuario.
+- Al cambiar precios, cambia lo que ven los vendedores como "te cuesta" en el catálogo; las consignaciones ya entregadas no cambian.
+
 ### Kits de los vendedores (versión 2.11)
 - En "Lo que tengo", el vendedor toca **Armar kit**: elige artículos de lo que tiene y del catálogo general, con cantidad y talla, y pone su precio al cliente. La app le dice cuánto le cuesta y cuánto gana.
 - La foto del kit son las fotos de sus artículos, en pequeño, en el mismo cuadro.

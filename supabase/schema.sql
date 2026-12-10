@@ -1,5 +1,5 @@
 -- =====================================================================
--- Control de Préstamos: base de datos de sincronización (versión 9: usuarios, permisos, vendedores con catálogo general, pedidos y precios propios, kits, ventas directas y propietarios)
+-- Control de Préstamos: base de datos de sincronización (versión 10: precio protegido para inventario; usuarios, permisos, vendedores con catálogo general, pedidos y precios propios, kits, ventas directas y propietarios)
 -- Ejecutar en Supabase: SQL Editor > New query > pegar TODO > Run.
 -- Se puede ejecutar varias veces: no borra datos.
 -- La administradora es el PRIMER usuario creado en Authentication > Users.
@@ -197,6 +197,23 @@ begin
   end if;
   return null;
 end $$;
+-- El rol de inventario no cambia el precio de venta (sí el costo): se conserva el que ya tenía el producto.
+create or replace function public.proteger_precio() returns trigger
+language plpgsql security definer set search_path = public as $$
+begin
+  if public.rol_de(auth.uid()) = 'inventario' then
+    if tg_op = 'UPDATE' then
+      new.data := (new.data - 'precio' - 'precioAuto') || jsonb_strip_nulls(jsonb_build_object('precio', old.data->'precio', 'precioAuto', old.data->'precioAuto'));
+    else
+      new.data := new.data - 'precio' - 'precioAuto';
+    end if;
+  end if;
+  return new;
+end $$;
+drop trigger if exists trg_proteger_precio on public.registros;
+create trigger trg_proteger_precio before insert or update on public.registros
+for each row when (new.coleccion = 'productos') execute function public.proteger_precio();
+
 drop trigger if exists trg_espejo_vendedor on public.registros;
 create trigger trg_espejo_vendedor after insert or update on public.registros
 for each row when (new.coleccion in ('prestamos', 'ajustes')) execute function public.espejo_vendedor();

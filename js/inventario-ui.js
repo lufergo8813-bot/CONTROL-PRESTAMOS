@@ -13,6 +13,7 @@ import { $app, esc, q, qa, aj, money, F, Fc, num, toast, modal, confirmar, conBo
 import { editarPersona } from './editores.js';
 import { trmDe } from './trm.js';
 import * as K from './kits.js';
+import { dialogoPrecios, pctPara, precioConGanancia, precioEsAutomatico } from './precios-ui.js';
 
 export const diasAlerta = () => Number(aj().diasAlertaVencimiento || 30);
 const miniHTML = (fotoId, clase = 'mini-foto') => `<span class="${clase}">${fotoId ? `<img data-foto="${esc(fotoId)}" alt="" hidden>` : ''}<span class="sin-foto">${icon('caja')}</span></span>`;
@@ -59,9 +60,9 @@ export function vistaInventario() {
         <div class="tile t-durazno"><div class="et">${icon('personas')}En consignación (precio)</div><div class="val">${money(tot.cons)}</div></div>
         <button class="tile t-rosa tile-btn" id="verAlertas"><div class="et">${icon('alerta')}Vencen en ${dias} días</div><div class="val">${pv.length} lote(s)</div></button>
       </div>
-      ${vb.sinCosto || vb.sinPrecio ? `<div class="alerta">El valor de la bodega está incompleto: ${vb.sinCosto} producto(s) con existencias no tienen costo${vb.sinPrecio ? ` y ${vb.sinPrecio} no tienen precio de venta` : ''}. <button class="btn sm pri" id="completarValores" style="margin-top:8px">${icon('editar')}Completar costos y precios</button></div>` : ''}
+      ${vb.sinCosto || vb.sinPrecio ? `<div class="alerta">El valor de la bodega está incompleto: ${vb.sinCosto} producto(s) con existencias no tienen costo${vb.sinPrecio ? ` y ${vb.sinPrecio} no tienen precio de venta` : ''}. <button class="btn sm pri" id="completarValores" style="margin-top:8px">${icon('editar')}${S.rol() === 'inventario' ? 'Completar costos' : 'Completar costos y precios'}</button></div>` : ''}
       ${vb.comisionUnidades ? `<p class="hint">Además hay ${vb.comisionUnidades} und. de propietarios por comisión (${money(vb.comisionPrecio)} a precio de venta, incluidas arriba). No son tu inversión: no cuentan en el valor a costo.</p>` : ''}
-      ${S.rol() === 'inventario' ? '' : `<div class="acciones"><button class="btn pri" id="recibir">${icon('mas')}Recibir de un propietario</button><a class="btn" href="#/propietarios">${icon('personas')}Propietarios</a><a class="btn" href="#/catalogo">${icon('caja')}Ver catálogo</a><a class="btn" href="#/kits">${icon('mas')}Kits</a></div>`}
+      ${S.rol() === 'inventario' ? '' : `<div class="acciones"><button class="btn pri" id="recibir">${icon('mas')}Recibir de un propietario</button><a class="btn" href="#/propietarios">${icon('personas')}Propietarios</a><a class="btn" href="#/catalogo">${icon('caja')}Ver catálogo</a><a class="btn" href="#/kits">${icon('mas')}Kits</a><button class="btn" id="preciosPct">${icon('dinero')}Precios con %</button></div>`}
       <div class="acciones"><button class="btn" id="excel">${icon('respaldo')}Excel del inventario</button><button class="btn" id="carga">${icon('mas')}Cargar en bloque (plantilla)</button><a class="btn" href="#/auditoria">${icon('check')}Auditoría</a></div>
       <div class="fila-campo" style="margin-top:6px"><div class="buscar">${icon('buscar')}<input id="bInv" type="search" placeholder="Buscar por nombre, referencia o código" value="${esc(filtroInv.texto)}"></div><button class="btn" id="scanBuscar" aria-label="Escanear">${icon('barras')}</button></div>
       <div class="filtros"><button data-cat="" class="${!filtroInv.categoria && !filtroInv.soloAlerta && !filtroInv.clase ? 'on' : ''}">Todos</button>${Object.entries(FILTROS_CLASE).map(([k, v]) => `<button data-clase="${k}" class="${filtroInv.clase === k ? 'on' : ''}">${v}</button>`).join('')}${filtroInv.soloAlerta ? '<button class="on" data-alerta>Por vencer ✕</button>' : ''}${categorias().map(c => `<button data-cat="${esc(c)}" class="${filtroInv.categoria === c ? 'on' : ''}">${esc(c)}</button>`).join('')}</div>
@@ -85,6 +86,7 @@ export function vistaInventario() {
     q('[data-alerta]')?.addEventListener('click', () => { filtroInv.soloAlerta = false; pintar(); });
     q('#verAlertas').onclick = () => verPorVencer();
     q('#completarValores')?.addEventListener('click', () => completarValores(pintar));
+    q('#preciosPct')?.addEventListener('click', () => dialogoPrecios(pintar));
     q('#excel').onclick = () => dialogoExcel();
     q('#carga').onclick = () => dialogoCarga(pintar);
     $app.onclick = e => { const b = e.target.closest('[data-prod]'); if (b) editarProducto(S.obtener('productos', b.dataset.prod), pintar); };
@@ -133,7 +135,7 @@ export function editarProducto(prod, despues) {
   p.condicion = p.condicion || 'nuevo'; p.modalidad = p.modalidad || 'propio'; p.costoMoneda = p.costoMoneda || 'COP';
   p.lotes = (p.lotes || []).map(l => ({ ...l }));
   if (!p.id && !p.lotes.length) p.lotes.push({ id: I.uidLote(), lote: '', vence: '', cantidad: '', ingreso: new Date().toISOString().slice(0, 10) });
-  let fotoNueva = null, quitarFoto = false;
+  let fotoNueva = null, quitarFoto = false, autoPrecio = precioEsAutomatico(p);
   const info = p.id ? infoInventario()[p.id] : null;
   const estLote = id => info?.lotes.find(l => l.id === id);
   modal(`<h2>${p.id ? 'Producto' : 'Nuevo producto'}</h2><form id="fprod" novalidate>
@@ -155,7 +157,7 @@ export function editarProducto(prod, despues) {
       <div id="prCopWrap"><label for="prCosto">Costo unitario en pesos <span class="muted" id="prCopNota">(lo que te costó)</span></label><input id="prCosto" name="costo" type="number" inputmode="decimal" min="0" step="any" value="${esc(p.costo ?? '')}"></div>
       <div id="prUsdWrap"><label for="prUsd">Costo unitario en USD</label><input id="prUsd" name="costoUSD" type="number" inputmode="decimal" min="0" step="any" value="${esc(p.costoUSD ?? '')}"></div></div>
       <div id="prTrmWrap"><label for="prTrm">TRM del día de ingreso</label><div class="fila-campo"><input id="prTrm" name="trm" type="number" inputmode="decimal" min="0" step="any" value="${esc(p.trm ?? '')}" placeholder="Ej.: 3.950"><button type="button" class="btn sm" id="prTrmHoy">${icon('dinero')}Traer TRM</button></div><div class="hint" id="prPesos"></div></div></div>
-    <label for="prPrecio">Precio de venta</label><input id="prPrecio" name="precio" type="number" inputmode="decimal" min="0" step="any" value="${esc(p.precio)}">
+    <label for="prPrecio">Precio de venta</label><input id="prPrecio" name="precio" type="number" inputmode="decimal" min="0" step="any" value="${esc(p.precio)}" ${S.rol() === 'inventario' ? 'readonly' : ''}><div class="hint" id="prAuto">${S.rol() === 'inventario' ? 'El precio de venta lo pone la administradora.' : ''}</div>
     <div class="hint" id="prMargen"></div>
     <label class="check"><input type="checkbox" name="porTalla" id="prTalla" ${p.porTalla ? 'checked' : ''}> Se vende por tallas <span class="muted">(cada lote o entrada lleva su talla)</span></label>
     ${S.rol() === 'inventario' ? '' : `<label class="check"><input type="checkbox" name="ocultoCatalogo" ${p.ocultoCatalogo ? 'checked' : ''}> Ocultar del catálogo de vendedores <span class="muted">(tú y tu socia sí lo ven)</span></label>`}
@@ -183,7 +185,12 @@ export function editarProducto(prod, despues) {
       q('#prCostoWrap', box).hidden = mod === 'comision';
       const usd = f.costoMoneda.value === 'USD';
       q('#prUsdWrap', box).hidden = !usd; q('#prTrmWrap', box).hidden = !usd;
-      const c = mod === 'comision' ? null : usd ? I.costoEnPesos({ costoMoneda: 'USD', costoUSD: f.costoUSD.value, trm: f.trm.value }) : num(f.costo.value), pr = num(f.precio.value);
+      const c = mod === 'comision' ? null : usd ? I.costoEnPesos({ costoMoneda: 'USD', costoUSD: f.costoUSD.value, trm: f.trm.value }) : num(f.costo.value);
+      const pctAuto = mod === 'comision' ? null : pctPara({ categoria: f.categoria.value });
+      const inv = S.rol() === 'inventario';
+      if (!inv && autoPrecio && pctAuto != null && c > 0) f.precio.value = precioConGanancia(c, pctAuto);
+      if (!inv) q('#prAuto', box).textContent = autoPrecio && pctAuto != null ? (c > 0 ? `Automático: ${pctAuto}% sobre el costo. Si escribes otro precio, queda fijo.` : `Se calcula solo con ${pctAuto}% cuando tenga costo.`) : !autoPrecio && pctAuto != null ? 'Precio fijo, escrito a mano. Bórralo para que se calcule con el %.' : '';
+      const pr = num(f.precio.value);
       // en dólares, el costo en pesos se calcula con la TRM y se muestra en su casilla
       f.costo.readOnly = usd; if (usd) f.costo.value = c === '' || c == null ? '' : c;
       q('#prCopNota', box).textContent = usd ? '(calculado: dólares × TRM)' : '(lo que te costó)';
@@ -204,11 +211,12 @@ export function editarProducto(prod, despues) {
     };
     f.addEventListener('input', e => {
       const t = e.target;
+      if (t.name === 'precio') autoPrecio = t.value.trim() === '';
       if (t.dataset.l !== undefined) {
         p.lotes[t.dataset.l][t.dataset.k] = t.value;
         if (t.dataset.k === 'cantidad') { const e = estLote(p.lotes[t.dataset.l].id); t.parentElement.querySelector('.num').textContent = Math.max(0, num(t.value) - (e ? e.entregado - e.devuelto : 0)); }
       }
-      if (['costo', 'precio', 'costoUSD', 'trm', 'comisionPct'].includes(t.name)) margen();
+      if (['costo', 'precio', 'costoUSD', 'trm', 'comisionPct', 'categoria'].includes(t.name)) margen();
     });
     q('#addLote', box).onclick = () => { p.lotes.push({ id: I.uidLote(), lote: '', vence: '', cantidad: '', ingreso: new Date().toISOString().slice(0, 10) }); pintarLotes(); };
     q('#lotes', box).onclick = e => { const b = e.target.closest('[data-ldel]'); if (b && !b.disabled) { p.lotes.splice(+b.dataset.ldel, 1); pintarLotes(); } };
@@ -253,7 +261,7 @@ export function editarProducto(prod, despues) {
       let fotoId = p.fotoId || null;
       if (fotoNueva) { if (fotoId) borrarFoto(fotoId).catch(() => {}); fotoId = fotoNueva; }
       if (quitarFoto && fotoId) { borrarFoto(fotoId).catch(() => {}); fotoId = null; }
-      const g = S.guardar('productos', { ...p, ...clasif, nombre: d.nombre, referencia: d.referencia, codigoBarras: d.codigoBarras, categoria: d.categoria, costo, precio: num(d.precio), lotes, fotoId });
+      const g = S.guardar('productos', { ...p, ...clasif, nombre: d.nombre, referencia: d.referencia, codigoBarras: d.codigoBarras, categoria: d.categoria, costo, ...(S.rol() === 'inventario' ? { precio: p.precio ?? '', precioAuto: !!p.precioAuto } : { precio: num(d.precio), precioAuto: autoPrecio }), lotes, fotoId });
       cerrar(); toast('Producto guardado'); despues ? despues(g) : render();
     };
   });
@@ -335,15 +343,16 @@ function elegirDelInventarioConCodigo(opts, alElegir, codigo, cantPrevias) {
 export function completarValores(despues) {
   const info = infoInventario();
   const falta = v => v === '' || v == null || !(Number(v) > 0);
-  const lista = Object.values(info).filter(x => falta(x.producto.costo) || falta(x.producto.precio))
+  const inv = S.rol() === 'inventario';
+  const lista = Object.values(info).filter(x => falta(x.producto.costo) || (!inv && falta(x.producto.precio)))
     .sort((a, b) => (b.disponible > 0) - (a.disponible > 0) || a.producto.nombre.localeCompare(b.producto.nombre));
-  if (!lista.length) return toast('Todos los productos tienen costo y precio');
-  modal(`<h2>Completar costos y precios</h2>
+  if (!lista.length) return toast(inv ? 'Todos los productos tienen costo' : 'Todos los productos tienen costo y precio');
+  modal(`<h2>${inv ? 'Completar costos' : 'Completar costos y precios'}</h2>
     <p class="muted" style="margin-top:-6px">${lista.length} producto(s) sin costo o sin precio. Escribe solo los que sepas; los demás quedan igual. Primero aparecen los que tienen existencias.</p>
-    <form id="fcv" novalidate><div class="tabla"><table><thead><tr><th>Producto</th><th class="num">Und.</th><th class="num">Costo</th><th class="num">Precio</th></tr></thead><tbody>
+    <form id="fcv" novalidate><div class="tabla"><table><thead><tr><th>Producto</th><th class="num">Und.</th><th class="num">Costo</th>${inv ? '' : '<th class="num">Precio</th>'}</tr></thead><tbody>
       ${lista.map(({ producto: p, disponible }) => `<tr><td>${esc(p.nombre)}${p.referencia ? `<div class="muted">${esc(p.referencia)}</div>` : ''}</td><td class="num">${disponible}</td>
         <td class="num"><input class="mini" style="width:84px" type="number" inputmode="decimal" min="0" step="any" data-id="${p.id}" data-k="costo" value="${falta(p.costo) ? '' : esc(p.costo)}" aria-label="Costo de ${esc(p.nombre)}"></td>
-        <td class="num"><input class="mini" style="width:84px" type="number" inputmode="decimal" min="0" step="any" data-id="${p.id}" data-k="precio" value="${falta(p.precio) ? '' : esc(p.precio)}" aria-label="Precio de ${esc(p.nombre)}"></td></tr>`).join('')}
+        ${inv ? '' : `<td class="num"><input class="mini" style="width:84px" type="number" inputmode="decimal" min="0" step="any" data-id="${p.id}" data-k="precio" value="${falta(p.precio) ? '' : esc(p.precio)}" aria-label="Precio de ${esc(p.nombre)}"></td>`}</tr>`).join('')}
     </tbody></table></div>
     <p class="hint" id="cvTot"></p>
     <div class="acciones"><button class="btn pri">${icon('check')}Guardar valores</button><button type="button" class="btn ghost" data-cerrar>Cancelar</button></div></form>`, (box, cerrar) => {
@@ -358,7 +367,8 @@ export function completarValores(despues) {
         if (Object.values(v).some(x => !(x >= 0))) return toast('Revisa los valores: deben ser números', true);
         const p = S.obtener('productos', id); if (!p) continue;
         const cambioCosto = v.costo !== undefined && String(v.costo) !== String(p.costo ?? '');
-        S.guardar('productos', { ...p, ...v, ...(cambioCosto ? { costoMoneda: 'COP', costoUSD: '', costoEstimado: false, costoFuente: '' } : {}) }); n++;
+        const cambioPrecio = v.precio !== undefined && String(v.precio) !== String(p.precio ?? '') && Number(v.precio) > 0;
+        S.guardar('productos', { ...p, ...v, ...(cambioCosto ? { costoMoneda: 'COP', costoUSD: '', costoEstimado: false, costoFuente: '' } : {}), ...(cambioPrecio ? { precioAuto: false } : {}) }); n++;
       }
       cerrar(); toast(n ? `Valores guardados en ${n} producto(s)` : 'No escribiste ningún valor'); despues?.();
     };
