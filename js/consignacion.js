@@ -10,6 +10,7 @@ import { fechasConsignacion } from './recordatorios.js';
 import * as I from './inventario.js';
 import { elegirDelInventario, chipVence, diasAlerta, agregarFilasFEFO } from './inventario-ui.js';
 import { infoInventario } from './excel.js';
+import * as K from './kits.js';
 import { pintarMinis } from './fotos.js';
 
 export function formConsignacion(id) {
@@ -29,7 +30,8 @@ export function formConsignacion(id) {
     if (pre) {
       p.personaId = pre.personaId || ''; pedidoId = pre.pedidoId || null;
       const filas = [], errores = [];
-      agregarFilasFEFO(infoInventario()[pre.productoId], Number(pre.cantidad) || 1, pre.talla || null, filas, errores);
+      if (K.esClaveKit(pre.productoId)) { const k = K.kitDe(pre.productoId); if (k) K.filasKit(k, Number(pre.cantidad) || 1, infoInventario(), filas, errores); else errores.push('El kit ya no existe'); }
+      else agregarFilasFEFO(infoInventario()[pre.productoId], Number(pre.cantidad) || 1, pre.talla || null, filas, errores);
       if (filas.length) p.productos = filas;
       if (errores.length) setTimeout(() => toast(errores.join('. ') + '. Ajusta la cantidad.', true), 300);
     }

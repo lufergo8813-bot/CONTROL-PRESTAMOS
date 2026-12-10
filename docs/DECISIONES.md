@@ -51,6 +51,11 @@
 - Los vendedores pueden leer una foto solo si una fila de catálogo vigente la referencia; al ocultar o agotar el producto la fila se marca borrada y la foto deja de ser visible.
 - Los pedidos son `reportes` con `tipo: 'pedido'`; el vendedor solo crea los suyos y solo en estado pendiente. No mueven inventario: la entrega se hace con una consignación normal (FEFO), que marca el pedido como atendido.
 
+## Kits y precios propios (versión 2.10)
+- Los kits son una colección aparte (`kits`) para no mezclarse con los productos (existencias, valor en bodega, auditorías y Excel no cambian). Al entregarlos se convierten en filas normales de consignación/venta con `kitId`, `kitNombre`, `kitCant` y `kitFotoId`, así que inventario, costos e informes siguen funcionando igual.
+- El precio del kit se reparte proporcional al precio individual de cada artículo; el sobrante del redondeo va al artículo con cantidad 1.
+- Los precios propios de cada vendedor se guardan en `reportes` con `tipo: 'precios'` e id `pv-<persona>`; solo ese vendedor puede escribir el suyo (regla en la base de datos) y la administradora y la socia los leen.
+
 ## Decisiones técnicas
 | Tema | Decisión | Alternativa |
 |---|---|---|

@@ -3,9 +3,10 @@ import * as C from './calc.js';
 import * as S from './store.js';
 import { icon, avatar } from './ui.js';
 import { inventario } from './pdf.js';
-import { pintarMinis, obtenerFoto } from './fotos.js';
+import { pintarMinis, obtenerFoto, fotoLista } from './fotos.js';
 import { $app, esc, q, qa, dec, money, F, Fc, num, toast, modal, confirmar, chip, chipScore, vacio, abonosDe, persona } from './comun.js';
 import { chipVence, diasAlerta } from './inventario-ui.js';
+import * as KV from './kits-vendedor.js';
 
 export const TIPO_REPORTE = { venta: 'Venta', devolucion: 'Devolución' };
 export const reportesDe = id => S.listar('reportes').filter(r => r.prestamoId === id);
@@ -13,14 +14,14 @@ export const reportesPendientes = () => S.listar('reportes').filter(r => r.estad
 export const pedidosPendientes = () => S.listar('reportes').filter(r => r.estado === 'pendiente' && r.tipo === 'pedido');
 /** Artículos del catálogo general publicado para los vendedores. */
 const articulosGenerales = () => S.listar('vista_vendedor').filter(v => v.tipo === 'catalogo')
-  .map(v => ({ productoId: v.productoId, nombre: v.nombre, precio: Number(v.precio || 0), fotoId: v.fotoId || null, usado: !!v.usado, categoria: v.categoria || '', tallasOrden: (v.tallas || []).map(t => [t, null]), total: null }))
+  .map(v => ({ productoId: v.productoId, nombre: v.nombre, precio: Number(v.precio || 0), fotoId: v.fotoId || null, usado: !!v.usado, categoria: v.categoria || '', tallasOrden: (v.tallas || []).map(t => [t, null]), total: null, esKit: !!v.esKit, contenido: v.contenido || [] }))
   .sort((a, b) => a.nombre.localeCompare(b.nombre));
 
 /** Igual que la copia del servidor (vista_vendedor): sin costo, notas, recordatorios ni datos de la persona. */
 function comoVendedor(p) {
   const { id, personaId, codigo, fecha, fechaLimite, monto, cobraInteres, interes, mora, plan, prestadoPor, deleted } = p;
   return { id, prestamoId: id, clase: 'consignacion', personaId, personaNombre: persona(personaId).nombre, codigo, fecha, fechaLimite, monto, cobraInteres, interes, mora, plan, prestadoPor, deleted,
-    productos: (p.productos || []).map(({ descripcion, cantidad, valorUnitario, vence, lote, fotoId, talla, condicion }) => ({ descripcion, cantidad, valorUnitario, vence, lote, fotoId, talla, condicion })) };
+    productos: (p.productos || []).map(({ descripcion, cantidad, valorUnitario, vence, lote, fotoId, talla, condicion, productoId, kitId, kitNombre, kitCant, kitFotoId }) => ({ descripcion, cantidad, valorUnitario, vence, lote, fotoId, talla, condicion, productoId, kitId, kitNombre, kitCant, kitFotoId })) };
 }
 /** Consignaciones que ve el vendedor (copia sin costos que prepara el servidor), o las de una persona en la vista previa. */
 function misConsignaciones(preview) {
@@ -75,15 +76,21 @@ export function vistaVendedor(opts = {}) {
     qa('[data-vtab]').forEach(b => (b.onclick = () => { pestanaVend = b.dataset.vtab; modoCliente = false; repintar(); }));
     q('#pvPersona')?.addEventListener('change', e => { location.hash = '#/ver-vendedor/' + e.target.value; });
   };
+  const vend = { doc: preciosDe(preview || S.syncCfg().persona), editable: !preview };
   const primer = nombre ? esc(nombre.split(' ')[0]) + ', estos' : 'Estos';
   if (pestanaVend === 'catalogo') {
     const asignados = lista.filter(x => x.e.estado !== 'pagado' || x.enPoder > 0);
-    vistaCatalogo({ arts: articulosCatalogo(asignados), banner, tabs, repintar, titulo: 'Lo que tengo', intro: `${primer} son los artículos que tienes para vender. Toca uno para verlo en grande.`, mostrarCantidad: true,
+    const propios = articulosCatalogo(asignados), lib = KV.libres(asignados);
+    const kitsV = (vend.doc?.kits || []).map(k => KV.articuloKitV(k, lib)).filter(a => !modoCliente || a.total > 0);
+    const editarKV = k => KV.editarKitV(k, { arts: [...propios, ...generales], doc: preciosDe(S.syncCfg().persona), guardar: guardarPrecios, despues: repintar });
+    vistaCatalogo({ arts: [...kitsV, ...propios], banner, tabs, repintar, vend,
+      armarKit: vend.editable ? () => editarKV(null) : null,
+      kitAcciones: vend.editable ? { editar: a => editarKV(a.kitV), reportar: a => KV.reportarVentaKit(a, asignados, { despues: repintar }), pedir: a => KV.pedirFaltantes(a, generales) } : null, titulo: 'Lo que tengo', intro: `${primer} son los artículos que tienes para vender. Toca uno para verlo en grande.`, mostrarCantidad: true,
       vacioTxt: asignados.length ? 'Ya vendiste o devolviste toda la mercancía. ¡Buen trabajo!' : `Todavía no tienes mercancía asignada.${generales.length ? ' Mira el catálogo general y pide lo que necesites.' : ''}` });
     enlazar(); return;
   }
   if (pestanaVend === 'general') {
-    vistaCatalogo({ arts: generales, banner, tabs, repintar, titulo: 'Catálogo general', intro: 'Toda la mercancía disponible. Si un cliente quiere algo que no tienes, tócalo y pídelo.', mostrarCantidad: false,
+    vistaCatalogo({ arts: generales, banner, tabs, repintar, vend, titulo: 'Catálogo general', intro: 'Toda la mercancía disponible. Si un cliente quiere algo que no tienes, tócalo y pídelo.', mostrarCantidad: false,
       pedir: a => (preview ? toast('Es una vista previa: el vendedor pide desde su propia app', true) : dialogoPedido(a)) });
     enlazar(); return;
   }
@@ -207,31 +214,82 @@ const ordT = t => { const i = ORDEN_T.indexOf(String(t).toUpperCase()); return i
 
 /** Artículos disponibles del vendedor, agrupados por producto (foto + nombre + precio) con sus tallas. */
 function articulosCatalogo(lista) {
-  const m = new Map();
+  const m = new Map(), km = new Map();
   for (const { p, inv, pend } of lista) inv.forEach((x, i) => {
-    const disp = x.enPoder - (pend[i] || 0); if (disp <= 0) return;
-    const it = p.productos[i] || {}, nombre = limpiarNombre(x.descripcion), k = `${x.fotoId || ''}|${nombre.toLowerCase()}|${x.valorUnitario}`;
-    const a = m.get(k) || { nombre, precio: x.valorUnitario, fotoId: x.fotoId || null, usado: false, tallas: {}, total: 0, vence: '' };
+    const disp = x.enPoder - (pend[i] || 0), it = p.productos[i] || {};
+    if (it.kitId) { // los artículos de un kit se muestran juntos, como el kit
+      const g = km.get(it.kitId) || { nombre: it.kitNombre || 'Kit', fotoId: it.kitFotoId || x.fotoId || null, comps: {} };
+      const ck = `${it.productoId || limpiarNombre(x.descripcion)}|${tallaDe(it)}`;
+      const c = g.comps[ck] || (g.comps[ck] = { disp: 0, cant: Number(it.kitCant || 1), unit: Number(x.valorUnitario || 0), nombre: limpiarNombre(x.descripcion).replace(/^Kit [^:]*:\s*/, '') });
+      c.disp += Math.max(0, disp); km.set(it.kitId, g); return;
+    }
+    if (disp <= 0) return;
+    const nombre = limpiarNombre(x.descripcion), k = `${x.fotoId || ''}|${nombre.toLowerCase()}|${x.valorUnitario}`;
+    const a = m.get(k) || { productoId: it.productoId || '', nombre, precio: x.valorUnitario, fotoId: x.fotoId || null, usado: false, tallas: {}, total: 0, vence: '' };
     const t = tallaDe({ ...it, descripcion: x.descripcion });
     if (t) a.tallas[t] = (a.tallas[t] || 0) + disp;
     a.total += disp; a.usado = a.usado || it.condicion === 'usado';
     if (x.vence && (!a.vence || x.vence < a.vence)) a.vence = x.vence;
     m.set(k, a);
   });
-  return [...m.values()].map(a => ({ ...a, tallasOrden: Object.entries(a.tallas).sort((x, y) => ordT(x[0]) - ordT(y[0]) || x[0].localeCompare(y[0], 'es', { numeric: true })) }))
-    .sort((a, b) => a.nombre.localeCompare(b.nombre));
+  const kitsArts = [...km.entries()].map(([id, g]) => {
+    const cs = Object.values(g.comps);
+    return { productoId: 'kit:' + id, esKit: true, nombre: g.nombre, fotoId: g.fotoId, usado: false, categoria: 'Kits', tallasOrden: [], vence: '',
+      precio: Math.round(cs.reduce((s, c) => s + c.unit * c.cant, 0)), contenido: cs.map(c => `${c.nombre} × ${c.cant}`), total: Math.min(...cs.map(c => Math.floor(c.disp / c.cant))) };
+  }).filter(a => a.total > 0);
+  return [...kitsArts, ...[...m.values()].map(a => ({ ...a, tallasOrden: Object.entries(a.tallas).sort((x, y) => ordT(x[0]) - ordT(y[0]) || x[0].localeCompare(y[0], 'es', { numeric: true })) }))
+    .sort((a, b) => a.nombre.localeCompare(b.nombre))];
 }
 
 const iniciales = n => esc(String(n).split(/\s+/).slice(0, 2).map(w => w[0] || '').join('').toUpperCase());
 const tonos = ['#e9e5ff', '#ffe3d3', '#d4f2e6', '#dceaff', '#fcd9e4', '#fff2c9'];
 const tono = n => tonos[[...String(n)].reduce((s, c) => s + c.charCodeAt(0), 0) % tonos.length];
 
+// ---------- Precios propios del vendedor (para sus clientes) ----------
+const idPrecios = pid => 'pv-' + pid;
+export const preciosDe = pid => (pid && S.obtener('reportes', idPrecios(pid))) || null;
+export const todosLosPrecios = () => S.listar('reportes').filter(r => r.tipo === 'precios');
+export const claveArt = a => a.productoId || 'n:' + String(a.nombre).toLowerCase();
+const redondearMil = v => Math.ceil(v / 1000) * 1000;
+/** Precio que el vendedor le pone al cliente: el suyo, o su margen general, o null si no tiene. */
+export function precioCliente(a, doc) {
+  if (!doc) return null;
+  const v = Number(doc.precios?.[claveArt(a)] || 0);
+  if (v > 0) return v;
+  const mg = Number(doc.margen || 0);
+  return mg > 0 ? redondearMil(a.precio * (1 + mg / 100)) : null;
+}
+export function guardarPrecios({ precios = {}, ...resto }) {
+  const pid = S.syncCfg().persona;
+  if (!pid) return toast('Tu usuario no está ligado a una persona. Pídeselo a la administradora.', true), false;
+  const d = preciosDe(pid) || { id: idPrecios(pid), tipo: 'precios', personaId: pid, precios: {}, margen: 0 };
+  S.guardar('reportes', { ...d, ...resto, precios: { ...(d.precios || {}), ...precios }, autor: S.syncCfg().session?.email || '' });
+  return true;
+}
+function dialogoMisPrecios(repintar) {
+  const d = preciosDe(S.syncCfg().persona) || {};
+  modal(`<h2>Mis precios</h2><p class="muted" style="margin-top:-6px">Cuando muestras el catálogo a un cliente, ve tu precio. Puedes poner un precio a cada artículo (ábrelo y escríbelo) o un margen general para los que no tengan precio propio.</p>
+    <form id="fmp" novalidate><label for="mpMargen">Margen general sobre lo que te cuesta (%)</label><input id="mpMargen" type="number" inputmode="decimal" min="0" step="any" value="${esc(d.margen || '')}" placeholder="Ej.: 30">
+    <p class="hint">Se redondea al mil siguiente. Ej.: con 30%, algo que te cuesta $50.000 se muestra a $65.000. Déjalo vacío para mostrar lo que te cuesta.</p>
+    <p class="hint">Tu administradora también ve tus precios.</p>
+    <div class="acciones"><button class="btn pri">${icon('check')}Guardar</button><button type="button" class="btn ghost" data-cerrar>Cancelar</button></div></form>`, (box, cerrar) => {
+    q('#fmp', box).onsubmit = ev => { ev.preventDefault(); if (guardarPrecios({ margen: Math.max(0, num(q('#mpMargen', box).value) || 0) })) { cerrar(); toast('Precios guardados'); repintar(); } };
+  });
+}
+
+const imgGrande = (id, extra = '') => { const f = fotoLista(id); return f ? `<img src="${f.img || f.mini}" alt="" ${extra}>` : `<img data-grande-foto="${esc(id)}" alt="" loading="lazy" hidden ${extra}>`; };
+
+const fotosListas = a => (a.fotos?.length ? a.fotos.some(fotoLista) : !!(a.fotoId && fotoLista(a.fotoId)));
+/** Foto del artículo; un kit del vendedor muestra las fotos de sus artículos en pequeño, en el mismo cuadro. */
+const fotoArt = a => a.fotos?.length ? `<span class="collage n${Math.min(4, a.fotos.length)}">${a.fotos.slice(0, 4).map(id => imgGrande(id)).join('')}</span>` : a.fotoId ? imgGrande(a.fotoId) : '';
+
 let catFiltro = '';
 /**
  * Catálogo visual (fotos grandes, modo cliente, buscar, categorías y compartir).
  * arts: [{ nombre, precio, fotoId, usado, categoria, tallasOrden: [[talla, n|null]], total|null, enConsignacion? }]
  */
-export function vistaCatalogo({ arts: todos, banner = '', tabs = '', repintar, titulo = 'Catálogo', intro = '', mostrarCantidad = true, pedir = null, vacioTxt = 'No hay artículos disponibles.', volver = '' }) {
+export function vistaCatalogo({ arts: todos, banner = '', tabs = '', repintar, titulo = 'Catálogo', intro = '', mostrarCantidad = true, pedir = null, vacioTxt = 'No hay artículos disponibles.', volver = '', vend = null, preciosVend = false, armarKit = null, kitAcciones = null }) {
+  const pc = a => (vend ? precioCliente(a, vend.doc) : null);
   document.body.classList.toggle('modo-cliente', modoCliente);
   const filtro = buscarCat.trim().toLowerCase();
   const cats = [...new Set(todos.map(a => a.categoria).filter(Boolean))].sort((a, b) => a.localeCompare(b));
@@ -241,54 +299,72 @@ export function vistaCatalogo({ arts: todos, banner = '', tabs = '', repintar, t
   $app.onclick = null;
   $app.innerHTML = `${modoCliente ? '' : banner}
     ${modoCliente ? `<div class="cat-cliente-top"><div><div class="cat-marca">${esc(S.ajustes().prestamistaNombre || 'Catálogo')}</div><div class="muted">${todos.length} artículo(s) disponibles</div></div><button class="btn sm" id="salirCliente">${icon('atras')}Salir</button></div>`
-      : `${volver}<div class="cabecera"><div><h1>${esc(titulo)}</h1><p>${esc(intro)}</p></div></div>${tabs}`}
+      : `${volver}<div class="cabecera"><div><h1>${esc(titulo)}</h1><p>${esc(intro)}</p></div>${armarKit ? `<button class="btn" id="armarKit">${icon('mas')}Armar kit</button>` : ''}</div>${tabs}`}
     ${todos.length ? `<div class="cat-barra">
         <label class="cat-buscar">${icon('buscar')}<input id="catBuscar" type="search" placeholder="Buscar artículo o talla" value="${esc(buscarCat)}" aria-label="Buscar en el catálogo"></label>
-        ${modoCliente ? '' : `<button class="btn pri" id="modoCliente">${icon('persona')}Mostrar a un cliente</button>`}</div>
+        ${modoCliente ? '' : `${vend?.editable ? `<button class="btn" id="misPrecios">${icon('dinero')}Mis precios</button>` : ''}<button class="btn pri" id="modoCliente">${icon('persona')}Mostrar a un cliente</button>`}</div>
       ${cats.length > 1 ? `<div class="filtros cat-cats"><button data-catf="" class="${!catFiltro ? 'on' : ''}">Todo</button>${cats.map(c => `<button data-catf="${esc(c)}" class="${catFiltro === c ? 'on' : ''}">${esc(c)}</button>`).join('')}</div>` : ''}
-      ${arts.length ? `<div class="cat-grid">${arts.map((a, i) => `<button class="cat-card" data-art="${i}" aria-label="${esc(a.nombre)}, ${esc(money(a.precio))}">
-          <span class="cat-foto" style="--tono:${tono(a.nombre)}">${a.fotoId ? `<img data-grande-foto="${esc(a.fotoId)}" alt="" loading="lazy" hidden>` : ''}<span class="cat-ini">${iniciales(a.nombre)}</span>${a.usado ? '<span class="cat-tag">Usado</span>' : ''}${a.oculto && !modoCliente ? '<span class="cat-tag oculto">Oculto a vendedores</span>' : ''}</span>
-          <span class="cat-info"><span class="cat-nombre">${esc(a.nombre)}</span><span class="cat-precio">${money(a.precio)}</span>
+      ${arts.length ? `<div class="cat-grid">${arts.map((a, i) => { const propio = pc(a), visible = modoCliente && propio ? propio : a.precio; return `<button class="cat-card" data-art="${i}" aria-label="${esc(a.nombre)}, ${esc(money(visible))}">
+          <span class="cat-foto ${fotosListas(a) ? 'con-foto' : ''}" style="--tono:${tono(a.nombre)}">${fotoArt(a)}<span class="cat-ini">${iniciales(a.nombre)}</span>${a.esKitVend ? '<span class="cat-tag kit">Mi kit</span>' : a.esKit ? '<span class="cat-tag kit">Kit</span>' : a.usado ? '<span class="cat-tag">Usado</span>' : ''}${a.esKitVend && !a.total && !modoCliente ? '<span class="cat-tag oculto">Te faltan artículos</span>' : ''}${a.oculto && !modoCliente ? '<span class="cat-tag oculto">Oculto a vendedores</span>' : ''}</span>
+          <span class="cat-info"><span class="cat-nombre">${esc(a.nombre)}</span><span class="cat-precio">${money(visible)}${vend && !modoCliente ? '<small> te cuesta</small>' : ''}</span>
+            ${vend && !modoCliente && propio ? `<span class="cat-propio">Lo vendes a ${money(propio)}</span>` : ''}
+            ${(a.esKit || a.esKitVend) && a.contenido?.length ? `<span class="cat-disp">${esc(a.contenido.length)} artículo(s)</span>` : ''}
             ${a.tallasOrden.length ? `<span class="cat-tallas">${a.tallasOrden.map(([t]) => `<span>${esc(t)}</span>`).join('')}</span>` : ''}
-            ${verCant && a.total != null ? `<span class="cat-disp">${a.total} disponible(s)${a.enConsignacion ? ` · ${a.enConsignacion} en consignación` : ''}</span>` : ''}</span></button>`).join('')}</div>`
+            ${verCant && a.total != null ? `<span class="cat-disp">${a.total} disponible(s)${a.enConsignacion ? ` · ${a.enConsignacion} en consignación` : ''}</span>` : ''}</span></button>`; }).join('')}</div>`
         : '<p class="muted" style="text-align:center;margin:30px 0">No hay artículos con esa búsqueda.</p>'}`
       : `<div class="panel">${vacio('caja', vacioTxt)}</div>`}`;
   pintarGrandes($app);
   q('#catBuscar')?.addEventListener('input', e => { buscarCat = e.target.value; const pos = e.target.selectionStart; repintar(); const inp = q('#catBuscar'); if (inp) { inp.focus(); inp.setSelectionRange(pos, pos); } });
+  q('#misPrecios')?.addEventListener('click', () => dialogoMisPrecios(repintar));
+  q('#armarKit')?.addEventListener('click', () => armarKit());
   q('#modoCliente')?.addEventListener('click', () => { modoCliente = true; repintar(); window.scrollTo(0, 0); });
   q('#salirCliente')?.addEventListener('click', () => { modoCliente = false; repintar(); });
   $app.onclick = e => {
     const f = e.target.closest('[data-catf]'); if (f) { catFiltro = f.dataset.catf; return repintar(); }
-    const c = e.target.closest('[data-art]'); if (c) verArticulo(arts, +c.dataset.art, { cliente: modoCliente, mostrarCantidad: verCant, pedir: modoCliente ? null : pedir });
+    const c = e.target.closest('[data-art]'); if (c) verArticulo(arts, +c.dataset.art, { cliente: modoCliente, mostrarCantidad: verCant, pedir: modoCliente ? null : pedir, vend, preciosVend: preciosVend && !modoCliente, repintar, kitAcciones: modoCliente ? null : kitAcciones });
   };
 }
 
 async function pintarGrandes(root) {
-  for (const el of root.querySelectorAll('img[data-grande-foto]')) {
+  await Promise.all([...root.querySelectorAll('img[data-grande-foto][hidden]')].map(async el => {
     const f = await obtenerFoto(el.dataset.grandeFoto);
-    if (f) { el.src = f.img || f.mini; el.hidden = false; el.parentElement.classList.add('con-foto'); }
-  }
+    if (f && el.isConnected) { el.src = f.img || f.mini; el.hidden = false; el.closest('.cat-foto, .art-foto')?.classList.add('con-foto'); }
+  }));
 }
 
 /** Artículo en grande, con flechas y deslizamiento para pasar al siguiente, y opción de compartir. */
-function verArticulo(arts, i0, { cliente, mostrarCantidad = !cliente, pedir = null }) {
+function verArticulo(arts, i0, { cliente, mostrarCantidad = !cliente, pedir = null, vend = null, preciosVend = false, repintar = null, kitAcciones = null }) {
   let i = i0;
   modal('<div id="artVista"></div>', async box => {
     const vista = q('#artVista', box);
     const pintar = async () => {
-      const a = arts[i];
-      vista.innerHTML = `<div class="art-foto" style="--tono:${tono(a.nombre)}">${a.fotoId ? '<img id="artImg" alt="" hidden>' : ''}<span class="cat-ini">${iniciales(a.nombre)}</span>
+      const a = arts[i], propio = vend ? precioCliente(a, vend.doc) : null;
+      const otros = preciosVend ? todosLosPrecios().map(d => [persona(d.personaId).nombre, precioCliente(a, d)]).filter(([, v]) => v) : [];
+      vista.innerHTML = `<div class="art-foto ${a.fotos?.length && fotosListas(a) ? 'con-foto' : ''}" style="--tono:${tono(a.nombre)}">${a.fotos?.length ? fotoArt(a) : a.fotoId ? '<img id="artImg" alt="" hidden>' : ''}<span class="cat-ini">${iniciales(a.nombre)}</span>
           ${arts.length > 1 ? `<button class="art-nav izq" id="artAnt" aria-label="Anterior">‹</button><button class="art-nav der" id="artSig" aria-label="Siguiente">›</button>` : ''}
           <button class="art-cerrar" data-cerrar aria-label="Cerrar">×</button></div>
-        <div class="art-info">${a.usado ? '<span class="cat-tag estatico">Usado</span>' : ''}<h2>${esc(a.nombre)}</h2><div class="art-precio">${money(a.precio)}</div>
+        <div class="art-info">${a.usado ? '<span class="cat-tag estatico">Usado</span>' : ''}<h2>${esc(a.nombre)}</h2><div class="art-precio">${money(cliente && propio ? propio : a.precio)}${vend && !cliente ? '<small> te cuesta</small>' : ''}</div>
+          ${a.esKitVend && !cliente && a.faltan?.length ? `<p class="alerta" style="margin:8px 0">Te falta: ${esc(a.faltan.map(it => `${it.nombre} × ${it.falta}`).join(', '))}</p>` : ''}
+          ${vend && !cliente ? (vend.editable ? `<form class="art-mio" id="artMio"><label for="artPv">Tu precio al cliente</label><div class="fila-campo"><input id="artPv" type="number" inputmode="decimal" min="0" step="any" value="${esc(Number(vend.doc?.precios?.[claveArt(a)] || 0) || '')}" placeholder="${propio ? esc(propio) + ' (por tu margen)' : 'Ej.: ' + esc(redondearMil(a.precio * 1.3))}"><button class="btn sm pri">Guardar</button></div><small class="muted" id="artGana">${propio ? `Ganas ${money(propio - a.precio)} por unidad.` : ''}</small></form>`
+            : `<p class="muted">Precio del vendedor al cliente: <b>${propio ? money(propio) : 'no lo ha puesto'}</b></p>`) : ''}
+          ${(a.esKit || a.esKitVend) && a.contenido?.length ? `<div class="art-kit"><span class="muted">Este kit trae</span><ul>${a.contenido.map(c => `<li>${esc(c)}</li>`).join('')}</ul></div>` : ''}
+          ${otros.length ? `<div class="art-kit"><span class="muted">Precio de tus vendedores al cliente</span><ul>${otros.map(([n, v]) => `<li>${esc(n)}: <b>${money(v)}</b>${v > a.precio ? ` <small class="muted">(+${money(v - a.precio)})</small>` : ''}</li>`).join('')}</ul></div>` : ''}
           ${a.tallasOrden.length ? `<div class="art-tallas"><span class="muted">Tallas disponibles</span><div>${a.tallasOrden.map(([t, n]) => `<span>${esc(t)}${mostrarCantidad && n != null ? `<small>${n}</small>` : ''}</span>`).join('')}</div></div>` : ''}
           ${mostrarCantidad && a.total != null ? `<p class="muted">${a.total} disponible(s)${a.vence ? ' · vence ' + F(a.vence) : ''}</p>` : !cliente && a.total == null ? '<p class="muted">Disponible</p>' : ''}
-          <div class="acciones">${pedir ? `<button class="btn pri" id="artPedir">${icon('mas')}Pedir</button>` : ''}<button class="btn ${pedir ? '' : 'pri'}" id="artCompartir">${icon('correo')}Compartir</button>${arts.length > 1 ? `<span class="muted">${i + 1} de ${arts.length}</span>` : ''}</div></div>`;
+          <div class="acciones">${a.esKitVend && kitAcciones ? `${a.total > 0 ? `<button class="btn pri" id="kvVender">${icon('dinero')}Reportar venta del kit</button>` : ''}${a.faltan?.length ? `<button class="btn ${a.total > 0 ? '' : 'pri'}" id="kvPedir">${icon('mas')}Pedir lo que falta</button>` : ''}<button class="btn" id="kvEditar">${icon('editar')}Editar</button>` : ''}${pedir && !a.esKitVend ? `<button class="btn pri" id="artPedir">${icon('mas')}Pedir</button>` : ''}<button class="btn ${pedir ? '' : 'pri'}" id="artCompartir">${icon('correo')}Compartir</button>${arts.length > 1 ? `<span class="muted">${i + 1} de ${arts.length}</span>` : ''}</div></div>`;
+      q('#artMio', box)?.addEventListener('submit', ev => {
+        ev.preventDefault(); const v = Math.max(0, num(q('#artPv', box).value) || 0);
+        if (guardarPrecios({ precios: { [claveArt(a)]: v } })) { vend.doc = preciosDe(S.syncCfg().persona); toast(v && v < a.precio ? 'Guardado, pero es menor de lo que te cuesta' : v ? 'Tu precio quedó guardado' : 'Se usará tu margen general', v && v < a.precio); pintar(); repintar?.(); }
+      });
       if (a.fotoId) { const f = await obtenerFoto(a.fotoId); const img = q('#artImg', box); if (f && img) { img.src = f.img || f.mini; img.hidden = false; img.parentElement.classList.add('con-foto'); } }
       q('#artAnt', box)?.addEventListener('click', () => mover(-1));
       q('#artSig', box)?.addEventListener('click', () => mover(1));
-      q('#artCompartir', box).onclick = () => compartir(a);
+      q('#artCompartir', box).onclick = () => compartir(a, vend && propio ? propio : a.precio);
       q('#artPedir', box)?.addEventListener('click', () => pedir(a));
+      q('#kvVender', box)?.addEventListener('click', () => kitAcciones.reportar(a));
+      q('#kvPedir', box)?.addEventListener('click', () => kitAcciones.pedir(a));
+      q('#kvEditar', box)?.addEventListener('click', () => kitAcciones.editar(a));
+      if (a.fotos?.length) pintarGrandes(box);
     };
     const mover = d => { i = (i + d + arts.length) % arts.length; pintar(); };
     let x0 = null;
@@ -300,8 +376,8 @@ function verArticulo(arts, i0, { cliente, mostrarCantidad = !cliente, pedir = nu
   }, { clase: 'cat-box' });
 }
 
-async function compartir(a) {
-  const texto = `${a.nombre}${a.usado ? ' (usado)' : ''} · ${money(a.precio)}${a.tallasOrden.length ? ' · Tallas: ' + a.tallasOrden.map(([t]) => t).join(', ') : ''}`;
+async function compartir(a, precio = a.precio) {
+  const texto = `${a.nombre}${a.usado ? ' (usado)' : ''} · ${money(precio)}${a.esKit && a.contenido?.length ? ' · Trae: ' + a.contenido.join(', ') : ''}${a.tallasOrden.length ? ' · Tallas: ' + a.tallasOrden.map(([t]) => t).join(', ') : ''}`;
   try {
     let files = [];
     if (a.fotoId) {

@@ -1,5 +1,5 @@
 -- =====================================================================
--- Control de Préstamos: base de datos de sincronización (versión 8: usuarios, permisos, vendedores con catálogo general y pedidos, ventas directas y propietarios)
+-- Control de Préstamos: base de datos de sincronización (versión 9: usuarios, permisos, vendedores con catálogo general, pedidos y precios propios, kits, ventas directas y propietarios)
 -- Ejecutar en Supabase: SQL Editor > New query > pegar TODO > Run.
 -- Se puede ejecutar varias veces: no borra datos.
 -- La administradora es el PRIMER usuario creado en Authentication > Users.
@@ -21,7 +21,7 @@ create index if not exists registros_prestamo_idx on public.registros ((data->>'
 
 alter table public.registros drop constraint if exists registros_coleccion_check;
 alter table public.registros add constraint registros_coleccion_check
-  check (coleccion in ('personas','cuentas','prestamos','abonos','envios','ajustes','prestamistas','pagares','productos','fotos','auditorias','reportes','vista_vendedor','pagos_propietarios'));
+  check (coleccion in ('personas','cuentas','prestamos','abonos','envios','ajustes','prestamistas','pagares','productos','fotos','auditorias','reportes','vista_vendedor','pagos_propietarios','kits'));
 
 -- ---------- 2. Usuarios del espacio ----------
 create table if not exists public.administradores (
@@ -119,6 +119,9 @@ begin
       if p_data->>'tipo' = 'pedido' then -- pedidos de mercancía del catálogo general
         return p_data->>'personaId' = pid and (not p_escribir or p_data->>'estado' = 'pendiente');
       end if;
+      if p_data->>'tipo' = 'precios' then -- sus precios para clientes (uno por vendedor)
+        return p_data->>'personaId' = pid and p_id = 'pv-' || pid;
+      end if;
       return public.es_consignacion_de(p_data->>'prestamoId', pid, p_owner) and (not p_escribir or p_data->>'estado' = 'pendiente');
     end if;
     if p_escribir then return false; end if;
@@ -180,7 +183,8 @@ begin
       'cobraInteres', new.data->'cobraInteres', 'interes', new.data->'interes', 'mora', new.data->'mora', 'plan', new.data->'plan',
       'prestadoPor', new.data->'prestadoPor',
       'productos', coalesce((select jsonb_agg(jsonb_build_object('descripcion', e->'descripcion', 'cantidad', e->'cantidad',
-          'valorUnitario', e->'valorUnitario', 'vence', e->'vence', 'lote', e->'lote', 'fotoId', e->'fotoId', 'talla', e->'talla', 'condicion', e->'condicion') order by o)
+          'valorUnitario', e->'valorUnitario', 'vence', e->'vence', 'lote', e->'lote', 'fotoId', e->'fotoId', 'talla', e->'talla', 'condicion', e->'condicion',
+          'productoId', e->'productoId', 'kitId', e->'kitId', 'kitNombre', e->'kitNombre', 'kitCant', e->'kitCant', 'kitFotoId', e->'kitFotoId') order by o)
         from jsonb_array_elements(coalesce(new.data->'productos', '[]'::jsonb)) with ordinality as t(e, o)), '[]'::jsonb))),
       new.updated_at, new.deleted)
     on conflict (id) do update set data = excluded.data, updated_at = excluded.updated_at, deleted = excluded.deleted;

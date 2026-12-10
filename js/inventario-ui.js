@@ -1,6 +1,8 @@
 // Pantallas del inventario de mercancía.
 import * as S from './store.js';
 import * as I from './inventario.js';
+export { agregarFilasFEFO } from './inventario.js';
+const { agregarFilasFEFO } = I;
 import { icon, ilus } from './ui.js';
 import { guardarFoto, borrarFoto, obtenerFoto, pintarMinis } from './fotos.js';
 import { escanear } from './escaner.js';
@@ -10,6 +12,7 @@ import { enviarCorreo, plantilla } from './email.js';
 import { $app, esc, q, qa, aj, money, F, Fc, num, toast, modal, confirmar, conBoton, vacio, render, persona, opciones } from './comun.js';
 import { editarPersona } from './editores.js';
 import { trmDe } from './trm.js';
+import * as K from './kits.js';
 
 export const diasAlerta = () => Number(aj().diasAlertaVencimiento || 30);
 const miniHTML = (fotoId, clase = 'mini-foto') => `<span class="${clase}">${fotoId ? `<img data-foto="${esc(fotoId)}" alt="" hidden>` : ''}<span class="sin-foto">${icon('caja')}</span></span>`;
@@ -29,7 +32,8 @@ export function chipsClase(p, x) {
   const c = [];
   if (p.condicion === 'usado') c.push('<span class="chip t-durazno">Usado</span>');
   if (p.propietarioId) c.push(`<span class="chip t-lav">${I.esComision(p) ? `Comisión ${Number(p.comisionPct || 0)}%` : 'Comprado'} · ${esc(persona(p.propietarioId).nombre)}</span>`);
-  if (p.costoMoneda === 'USD' && p.costoUSD) c.push(`<span class="chip gris">US$ ${esc(p.costoUSD)}</span>`);
+  if (!I.esComision(p) && p.costo !== '' && p.costo != null && Number(p.costo) > 0) c.push(`<span class="chip gris">Costo ${money(Number(p.costo))}${p.costoMoneda === 'USD' && p.costoUSD ? ` <small>(US$ ${esc(p.costoUSD)})</small>` : ''}</span>`);
+  if (p.costoEstimado) c.push('<span class="chip warn" title="Costo calculado con precios de internet; reemplázalo por el real">Costo estimado</span>');
   if (p.porTalla && x) { const t = I.tallasDisponibles(x).filter(y => y.disponible > 0); if (t.length) c.push(`<span class="tallas">${t.map(y => `<span>${esc(y.talla)}: ${y.disponible}</span>`).join('')}</span>`); }
   return c.join(' ');
 }
@@ -57,7 +61,7 @@ export function vistaInventario() {
       </div>
       ${vb.sinCosto || vb.sinPrecio ? `<div class="alerta">El valor de la bodega está incompleto: ${vb.sinCosto} producto(s) con existencias no tienen costo${vb.sinPrecio ? ` y ${vb.sinPrecio} no tienen precio de venta` : ''}. <button class="btn sm pri" id="completarValores" style="margin-top:8px">${icon('editar')}Completar costos y precios</button></div>` : ''}
       ${vb.comisionUnidades ? `<p class="hint">Además hay ${vb.comisionUnidades} und. de propietarios por comisión (${money(vb.comisionPrecio)} a precio de venta, incluidas arriba). No son tu inversión: no cuentan en el valor a costo.</p>` : ''}
-      ${S.rol() === 'inventario' ? '' : `<div class="acciones"><button class="btn pri" id="recibir">${icon('mas')}Recibir de un propietario</button><a class="btn" href="#/propietarios">${icon('personas')}Propietarios</a><a class="btn" href="#/catalogo">${icon('caja')}Ver catálogo</a></div>`}
+      ${S.rol() === 'inventario' ? '' : `<div class="acciones"><button class="btn pri" id="recibir">${icon('mas')}Recibir de un propietario</button><a class="btn" href="#/propietarios">${icon('personas')}Propietarios</a><a class="btn" href="#/catalogo">${icon('caja')}Ver catálogo</a><a class="btn" href="#/kits">${icon('mas')}Kits</a></div>`}
       <div class="acciones"><button class="btn" id="excel">${icon('respaldo')}Excel del inventario</button><button class="btn" id="carga">${icon('mas')}Cargar en bloque (plantilla)</button><a class="btn" href="#/auditoria">${icon('check')}Auditoría</a></div>
       <div class="fila-campo" style="margin-top:6px"><div class="buscar">${icon('buscar')}<input id="bInv" type="search" placeholder="Buscar por nombre, referencia o código" value="${esc(filtroInv.texto)}"></div><button class="btn" id="scanBuscar" aria-label="Escanear">${icon('barras')}</button></div>
       <div class="filtros"><button data-cat="" class="${!filtroInv.categoria && !filtroInv.soloAlerta && !filtroInv.clase ? 'on' : ''}">Todos</button>${Object.entries(FILTROS_CLASE).map(([k, v]) => `<button data-clase="${k}" class="${filtroInv.clase === k ? 'on' : ''}">${v}</button>`).join('')}${filtroInv.soloAlerta ? '<button class="on" data-alerta>Por vencer ✕</button>' : ''}${categorias().map(c => `<button data-cat="${esc(c)}" class="${filtroInv.categoria === c ? 'on' : ''}">${esc(c)}</button>`).join('')}</div>
@@ -146,8 +150,9 @@ export function editarProducto(prod, despues) {
     <div id="prModWrap"><label>¿Cómo lo vas a vender?</label>
       <div class="opciones compacta">${[['comision', 'Por comisión', 'Sigue siendo del propietario; le pagas cuando se venda y te quedas con tu comisión.'], ['compra', 'Compra directa', 'Se lo compraste para revenderlo; ahora es tuyo.']].map(([k, t, d]) => `<label class="opcion"><input type="radio" name="modalidad" value="${k}" ${p.modalidad === k ? 'checked' : ''}><span><b>${t}</b><small>${d}</small></span></label>`).join('')}</div>
       <div id="prComWrap"><label for="prCom">Tu comisión (%)</label><input id="prCom" name="comisionPct" type="number" inputmode="decimal" min="0" max="100" step="any" value="${esc(p.comisionPct ?? 30)}"></div></div>
+    ${p.costoEstimado ? `<p class="alerta" style="margin:8px 0"><b>Costo estimado</b> con precios de internet${p.costoFuente ? ': ' + esc(p.costoFuente) : ''}. Si conoces el costo real, escríbelo y deja de ser estimado.</p>` : ''}
     <div id="prCostoWrap"><div class="f2"><div><label for="prMon">Costo en</label><select id="prMon" name="costoMoneda">${opciones({ COP: 'Pesos (COP)', USD: 'Dólares (USD)' }, p.costoMoneda)}</select></div>
-      <div id="prCopWrap"><label for="prCosto">Costo unitario <span class="muted">(lo que te costó)</span></label><input id="prCosto" name="costo" type="number" inputmode="decimal" min="0" step="any" value="${esc(p.costoMoneda === 'USD' ? '' : p.costo)}"></div>
+      <div id="prCopWrap"><label for="prCosto">Costo unitario en pesos <span class="muted" id="prCopNota">(lo que te costó)</span></label><input id="prCosto" name="costo" type="number" inputmode="decimal" min="0" step="any" value="${esc(p.costo ?? '')}"></div>
       <div id="prUsdWrap"><label for="prUsd">Costo unitario en USD</label><input id="prUsd" name="costoUSD" type="number" inputmode="decimal" min="0" step="any" value="${esc(p.costoUSD ?? '')}"></div></div>
       <div id="prTrmWrap"><label for="prTrm">TRM del día de ingreso</label><div class="fila-campo"><input id="prTrm" name="trm" type="number" inputmode="decimal" min="0" step="any" value="${esc(p.trm ?? '')}" placeholder="Ej.: 3.950"><button type="button" class="btn sm" id="prTrmHoy">${icon('dinero')}Traer TRM</button></div><div class="hint" id="prPesos"></div></div></div>
     <label for="prPrecio">Precio de venta</label><input id="prPrecio" name="precio" type="number" inputmode="decimal" min="0" step="any" value="${esc(p.precio)}">
@@ -177,9 +182,12 @@ export function editarProducto(prod, despues) {
       q('#prComWrap', box).hidden = mod !== 'comision';
       q('#prCostoWrap', box).hidden = mod === 'comision';
       const usd = f.costoMoneda.value === 'USD';
-      q('#prCopWrap', box).hidden = usd; q('#prUsdWrap', box).hidden = !usd; q('#prTrmWrap', box).hidden = !usd;
+      q('#prUsdWrap', box).hidden = !usd; q('#prTrmWrap', box).hidden = !usd;
       const c = mod === 'comision' ? null : usd ? I.costoEnPesos({ costoMoneda: 'USD', costoUSD: f.costoUSD.value, trm: f.trm.value }) : num(f.costo.value), pr = num(f.precio.value);
-      q('#prPesos', box).textContent = usd ? (c ? `Costo en pesos: ${money(c)} por unidad.` : 'Escribe el costo en dólares y la TRM.') : '';
+      // en dólares, el costo en pesos se calcula con la TRM y se muestra en su casilla
+      f.costo.readOnly = usd; if (usd) f.costo.value = c === '' || c == null ? '' : c;
+      q('#prCopNota', box).textContent = usd ? '(calculado: dólares × TRM)' : '(lo que te costó)';
+      q('#prPesos', box).textContent = usd && !c ? 'Escribe el costo en dólares y la TRM.' : '';
       if (mod === 'comision') { const pct = num(f.comisionPct.value); q('#prMargen', box).textContent = pr ? `Tu comisión por unidad: ${money(pr * pct / 100)}. Al propietario le corresponden ${money(pr * (1 - pct / 100))}.` : ''; }
       else q('#prMargen', box).textContent = c && pr ? `Ganancia por unidad: ${money(pr - c)} (${(((pr - c) / pr) * 100).toFixed(1)}% del precio).` : '';
     };
@@ -239,6 +247,8 @@ export function editarProducto(prod, despues) {
       const costo = modalidad === 'comision' ? '' : usd ? I.costoEnPesos({ costoMoneda: 'USD', costoUSD: num(d.costoUSD), trm: num(d.trm) }) : (d.costo === '' ? '' : num(d.costo));
       const clasif = { condicion: d.condicion || 'nuevo', propietarioId: prop, modalidad, comisionPct: modalidad === 'comision' ? num(d.comisionPct) : 0,
         costoMoneda: usd ? 'USD' : 'COP', costoUSD: usd && d.costoUSD !== '' ? num(d.costoUSD) : '', trm: usd && d.trm !== '' ? num(d.trm) : '', porTalla: !!p.porTalla, ...(S.rol() === 'inventario' ? {} : { ocultoCatalogo: !!d.ocultoCatalogo }) };
+      // si cambian el costo, deja de ser estimado
+      if (p.costoEstimado) { const igual = String(costo) === String(p.costo ?? '') && clasif.costoMoneda === (p.costoMoneda || 'COP'); clasif.costoEstimado = igual; if (!igual) clasif.costoFuente = ''; }
       for (const l of lotes) { const e = estLote(l.id); if (e && l.cantidad < e.entregado - e.devuelto) return toast(`El lote ${l.lote || ''} no puede quedar con menos de ${e.entregado - e.devuelto} unidades (ya entregadas)`, true); }
       let fotoId = p.fotoId || null;
       if (fotoNueva) { if (fotoId) borrarFoto(fotoId).catch(() => {}); fotoId = fotoNueva; }
@@ -268,13 +278,17 @@ export function elegirDelInventario({ excluirConsignacion = null, yaElegidos = [
     const fila = (p, x, disponible, key, extra) => `<div class="fila sel-prod ${disponible <= 0 ? 'agotado' : ''}">${miniHTML(p.fotoId)}
       <div class="cuerpo"><div class="t1">${esc(p.nombre)}${extra}</div><div class="t2">${disponible} disponibles · ${money(p.precio)} ${chipVence(x.proximoVence, diasAlerta())} ${p.condicion === 'usado' ? '<span class="chip t-durazno">Usado</span>' : ''}${I.esComision(p) ? '<span class="chip t-lav">Comisión</span>' : ''}</div></div>
       <input type="number" class="mini" min="0" max="${Math.max(0, disponible)}" step="any" inputmode="decimal" data-sel="${esc(key)}" placeholder="0" ${disponible <= 0 ? 'disabled' : ''} aria-label="Cantidad de ${esc(p.nombre)}"></div>`;
-    q('#selLista', box).innerHTML = lista.length ? lista.map(x => {
+    const ks = K.kits().filter(k => !t || [k.nombre, 'kit'].join(' ').toLowerCase().includes(t));
+    const filaKit = k => { const d = K.disponibleKit(k, info); return `<div class="fila sel-prod ${d <= 0 ? 'agotado' : ''}">${miniHTML(k.fotoId)}
+      <div class="cuerpo"><div class="t1">${esc(k.nombre)} <span class="chip t-rosa">Kit</span></div><div class="t2">${d} disponible(s) · ${money(k.precio)} · ${esc(K.contenidoKit(k).join(', '))}</div></div>
+      <input type="number" class="mini" min="0" max="${Math.max(0, d)}" step="1" inputmode="numeric" data-sel="kit:${esc(k.id)}" placeholder="0" ${d <= 0 ? 'disabled' : ''} aria-label="Cantidad del kit ${esc(k.nombre)}"></div>`; };
+    q('#selLista', box).innerHTML = (ks.length ? ks.map(filaKit).join('') : '') + (lista.length ? lista.map(x => {
       const p = x.producto;
       if (!p.porTalla) return fila(p, x, x.disponible, p.id, '');
       const ts = I.tallasDisponibles(x);
       return ts.length ? ts.map(t => fila(p, x, t.disponible, `${p.id}|${t.talla}`, ` <span class="chip t-cielo">Talla ${esc(t.talla || '—')}</span>`)).join('') : fila(p, x, 0, p.id, '');
     }).join('')
-      : `<p class="muted">${productos.length ? 'Sin resultados.' : 'Aún no hay productos en el inventario. Agrégalos en Ajustes > Inventario.'}</p>`;
+      : ks.length ? '' : `<p class="muted">${productos.length ? 'Sin resultados.' : 'Aún no hay productos en el inventario. Agrégalos en Ajustes > Inventario.'}</p>`);
     pintarMinis(box);
   };
   modal(`<h2>Agregar del inventario</h2><p class="muted" style="margin-top:-6px">Escribe la cantidad de cada producto. Se toman primero los lotes que vencen antes.</p>
@@ -292,10 +306,13 @@ export function elegirDelInventario({ excluirConsignacion = null, yaElegidos = [
     };
     q('#selOk', box).onclick = () => {
       const filas = [], errores = [];
-      for (const [key, v] of Object.entries(cant)) {
+      // los kits primero; cada elección descuenta lo que toma para que no se repita
+      for (const [key, v] of Object.entries(cant).sort(([a], [b]) => K.esClaveKit(b) - K.esClaveKit(a))) {
         const n = num(v); if (!(n > 0)) continue;
-        const [pid, ...resto] = key.split('|'), talla = resto.length ? resto.join('|') : null;
-        agregarFilasFEFO(info[pid], n, talla, filas, errores);
+        const nuevas = [];
+        if (K.esClaveKit(key)) { const k = K.kitDe(key); if (!k) continue; if (n % 1) { errores.push(`${k.nombre}: los kits van completos`); continue; } K.filasKit(k, n, info, nuevas, errores); }
+        else { const [pid, ...resto] = key.split('|'), talla = resto.length ? resto.join('|') : null; agregarFilasFEFO(info[pid], n, talla, nuevas, errores); }
+        I.descontarFilas(info, nuevas); filas.push(...nuevas);
       }
       if (errores.length) return toast(errores.join('. '), true);
       if (!filas.length) return toast('Escribe la cantidad de al menos un producto', true);
@@ -340,7 +357,8 @@ export function completarValores(despues) {
       for (const [id, v] of Object.entries(m)) {
         if (Object.values(v).some(x => !(x >= 0))) return toast('Revisa los valores: deben ser números', true);
         const p = S.obtener('productos', id); if (!p) continue;
-        S.guardar('productos', { ...p, ...v }); n++;
+        const cambioCosto = v.costo !== undefined && String(v.costo) !== String(p.costo ?? '');
+        S.guardar('productos', { ...p, ...v, ...(cambioCosto ? { costoMoneda: 'COP', costoUSD: '', costoEstimado: false, costoFuente: '' } : {}) }); n++;
       }
       cerrar(); toast(n ? `Valores guardados en ${n} producto(s)` : 'No escribiste ningún valor'); despues?.();
     };
@@ -445,13 +463,3 @@ export function recibirDePropietario(previo, despues) {
   }, { ancho: true });
 }
 
-/** Reparte n unidades de un producto por FEFO y agrega las filas de consignación/venta. */
-export function agregarFilasFEFO(x, n, talla, filas, errores) {
-  if (!x) { errores.push('El producto ya no está en el inventario'); return; }
-  const pr = x.producto, pid = pr.id;
-  const { asignacion, faltante } = I.asignarFEFO(x, n, talla);
-  if (faltante > 0) { errores.push(`${pr.nombre}${talla ? ' talla ' + talla : ''}: solo hay ${n - faltante} disponibles`); return; }
-  const costo = I.esComision(pr) || pr.costo === '' || pr.costo == null ? '' : Number(pr.costo);
-  for (const a of asignacion) filas.push({ productoId: pid, loteId: a.loteId, lote: a.lote, vence: a.vence, talla: a.talla || '', ...I.clasificacionDe(pr),
-    descripcion: pr.nombre + (a.talla ? ` (talla ${a.talla})` : '') + (a.lote ? ` (lote ${a.lote})` : ''), cantidad: a.cantidad, valorUnitario: Number(pr.precio || 0), costo, fotoId: pr.fotoId || null });
-}

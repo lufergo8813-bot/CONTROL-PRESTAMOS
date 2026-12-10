@@ -209,3 +209,19 @@ export function tallasDisponibles(infoProducto) {
 }
 const ORDEN = ['XXS', 'XS', 'S', 'M', 'L', 'XL', 'XXL', 'XXXL'];
 const ordenTalla = t => { const i = ORDEN.indexOf(String(t).toUpperCase()); return i < 0 ? 100 : i; };
+
+/** Reparte n unidades de un producto por FEFO y agrega las filas de consignación/venta. */
+export function agregarFilasFEFO(x, n, talla, filas, errores) {
+  if (!x) { errores.push('El producto ya no está en el inventario'); return; }
+  const pr = x.producto, pid = pr.id;
+  const { asignacion, faltante } = asignarFEFO(x, n, talla);
+  if (faltante > 0) { errores.push(`${pr.nombre}${talla ? ' talla ' + talla : ''}: solo hay ${n - faltante} disponibles`); return; }
+  const costo = esComision(pr) || pr.costo === '' || pr.costo == null ? '' : Number(pr.costo);
+  for (const a of asignacion) filas.push({ productoId: pid, loteId: a.loteId, lote: a.lote, vence: a.vence, talla: a.talla || '', ...clasificacionDe(pr),
+    descripcion: pr.nombre + (a.talla ? ` (talla ${a.talla})` : '') + (a.lote ? ` (lote ${a.lote})` : ''), cantidad: a.cantidad, valorUnitario: Number(pr.precio || 0), costo, fotoId: pr.fotoId || null });
+}
+
+/** Descuenta de la información de existencias las filas ya elegidas (para no tomar dos veces el mismo lote). */
+export function descontarFilas(info, filas) {
+  for (const f of filas) { const x = info[f.productoId]; const l = x?.lotes.find(l => l.id === f.loteId); if (l) { l.disponible -= Number(f.cantidad || 0); x.disponible -= Number(f.cantidad || 0); } }
+}

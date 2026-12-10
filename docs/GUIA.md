@@ -119,6 +119,25 @@ La primera persona creada en Supabase es la **administradora**. Solo ella ve a t
 - **Mostrar a un cliente** deja solo el catálogo, sin menús ni cantidades ni deudas. En **Mi cuenta** está lo que debe, sus reportes y movimientos.
 - La administradora puede ver la app como cualquier vendedor en **Más → Ver como vendedor** (o desde Usuarios y dispositivos). Es solo una vista previa: no guarda reportes.
 
+### Kits de los vendedores (versión 2.11)
+- En "Lo que tengo", el vendedor toca **Armar kit**: elige artículos de lo que tiene y del catálogo general, con cantidad y talla, y pone su precio al cliente. La app le dice cuánto le cuesta y cuánto gana.
+- La foto del kit son las fotos de sus artículos, en pequeño, en el mismo cuadro.
+- Si le falta algo, el kit dice "Te faltan artículos" y con **Pedir lo que falta** te llegan los pedidos (en Inicio) con la nota del kit.
+- **Reportar venta del kit** crea los reportes de venta de cada artículo, a tu precio, por confirmar como siempre.
+- En el modo cliente solo salen los kits que puede armar completos, con su precio.
+- Tú y tu socia ven los kits de cada vendedor en Inventario → Kits ("Kits de tus vendedores") y en "Ver como vendedor".
+
+### Kits y precios propios de los vendedores (versión 2.10)
+- **Kits:** Inventario → **Kits** → Nuevo kit. Eliges los artículos (con cantidad y talla), el precio del kit y, si quieres, una foto (si no, usa la del primer artículo). La app muestra cuánto suman por separado, el costo, la ganancia y cuántos kits alcanzan con lo que hay en bodega.
+- Al agregar del inventario en una consignación o venta directa, los kits aparecen arriba. Se descuenta cada artículo del inventario (lotes que vencen primero) y el precio del kit se reparte entre sus artículos según su precio individual; la suma da exactamente el precio del kit.
+- Los kits salen en el catálogo (etiqueta "Kit", con su contenido) y en el catálogo general de los vendedores, que también los pueden pedir.
+- **Precio para el vendedor:** es el precio de venta del producto (o del kit). El vendedor lo ve como "te cuesta".
+- **Precio propio del vendedor:** en su catálogo, "Mis precios" pone un margen general (redondeado al mil siguiente) y en cada artículo puede escribir su propio precio. Al tocar "Mostrar a un cliente" se ve su precio, no lo que le cuesta. Tú y tu socia ven esos precios al abrir un artículo en Catálogo ("Precio de tus vendedores al cliente") y en "Ver como vendedor".
+- Las fotos del catálogo ya no parpadean: se reutilizan las fotos ya cargadas y la pantalla no se redibuja mientras se muestra a un cliente.
+
+### Costo estimado (versión 2.9.1)
+- Los productos cuyo costo se calculó con precios de internet muestran la etiqueta **Costo estimado** y, al abrirlos, de dónde salió el precio. Al escribir el costo real (en pesos o en dólares) deja de ser estimado.
+
 ### Catálogo general y pedidos (versión 2.9)
 - **Tú y tu socia:** Más → **Catálogo** (o Inventario → Ver catálogo). Muestra todo lo que hay en bodega con fotos grandes, cantidad disponible y cuánto hay en consignación, con filtro por categoría y **Mostrar a un cliente** (oculta cantidades).
 - **Vendedores:** su app tiene tres pestañas: **Lo que tengo** (su consignación), **Catálogo general** (todo lo disponible, sin cantidades, costos ni propietarios) y **Mi cuenta**.

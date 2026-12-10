@@ -22,6 +22,8 @@ async function tx(modo, fn) {
   });
 }
 const cache = new Map();
+/** Foto ya cargada en memoria (sin esperar), o null. */
+export const fotoLista = id => (id && cache.get(id)) || null;
 
 /** Reduce una imagen (archivo o dataURL) a JPEG con lado máximo `max`. */
 export function comprimir(src, max = 800, calidad = 0.72) {
