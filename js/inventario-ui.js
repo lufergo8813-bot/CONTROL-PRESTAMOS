@@ -1,6 +1,7 @@
 // Pantallas del inventario de mercancía.
 import * as S from './store.js';
 import * as Cont from './continuidad.js';
+import { enlazarFila, botonTodas, dialogoCategorias } from './categorias-ui.js';
 import * as I from './inventario.js';
 export { agregarFilasFEFO } from './inventario.js';
 const { agregarFilasFEFO } = I;
@@ -27,6 +28,7 @@ export const chipVence = (vence, dias) => {
 const categorias = () => [...new Set(S.listar('productos').map(p => p.categoria).filter(Boolean))].sort();
 
 let filtroInv = { texto: '', categoria: '', soloAlerta: false, clase: '' };
+const filaInv = { scroll: 0, centrar: false, arrastrado: false }; // posición de la fila de categorías
 const FILTROS_CLASE = { usado: 'Usados', comision: 'De propietarios', nuevo: 'Nuevos' };
 const pasaClase = p => !filtroInv.clase || (filtroInv.clase === 'comision' ? I.esComision(p) : (p.condicion || 'nuevo') === filtroInv.clase);
 /** Chips de clasificación y tallas de un producto. */
@@ -44,6 +46,8 @@ export function vistaInventario() {
     const info = infoInventario(), dias = diasAlerta();
     const pv = I.porVencer(info, dias);
     const t = filtroInv.texto.toLowerCase();
+    const cats = Object.entries(Object.values(info).reduce((m, x) => { const c = x.producto.categoria; if (c) m[c] = (m[c] || 0) + 1; return m; }, {})).sort((a, b) => a[0].localeCompare(b[0]));
+    if (filtroInv.categoria && !cats.some(([c]) => c === filtroInv.categoria)) filtroInv.categoria = '';
     const lista = Object.values(info)
       .filter(x => !filtroInv.categoria || x.producto.categoria === filtroInv.categoria)
       .filter(x => !t || [x.producto.nombre, x.producto.referencia, x.producto.codigoBarras, x.producto.categoria].join(' ').toLowerCase().includes(t))
@@ -66,7 +70,8 @@ export function vistaInventario() {
       ${S.rol() === 'inventario' ? '' : `<div class="acciones"><button class="btn pri" id="recibir">${icon('mas')}Recibir de un propietario</button><a class="btn" href="#/propietarios">${icon('personas')}Propietarios</a><a class="btn" href="#/catalogo">${icon('caja')}Ver catálogo</a><a class="btn" href="#/kits">${icon('mas')}Kits</a><button class="btn" id="preciosPct">${icon('dinero')}Precios con %</button></div>`}
       <div class="acciones"><button class="btn" id="excel">${icon('respaldo')}Excel del inventario</button><button class="btn" id="carga">${icon('mas')}Cargar en bloque (plantilla)</button><a class="btn" href="#/auditoria">${icon('check')}Auditoría</a></div>
       <div class="fila-campo" style="margin-top:6px"><div class="buscar">${icon('buscar')}<input id="bInv" type="search" placeholder="Buscar por nombre, referencia o código" value="${esc(filtroInv.texto)}"></div><button class="btn" id="scanBuscar" aria-label="Escanear">${icon('barras')}</button></div>
-      <div class="filtros"><button data-cat="" class="${!filtroInv.categoria && !filtroInv.soloAlerta && !filtroInv.clase ? 'on' : ''}">Todos</button>${Object.entries(FILTROS_CLASE).map(([k, v]) => `<button data-clase="${k}" class="${filtroInv.clase === k ? 'on' : ''}">${v}</button>`).join('')}${filtroInv.soloAlerta ? '<button class="on" data-alerta>Por vencer ✕</button>' : ''}${categorias().map(c => `<button data-cat="${esc(c)}" class="${filtroInv.categoria === c ? 'on' : ''}">${esc(c)}</button>`).join('')}</div>
+      <div class="filtros filtros-tipo"><button data-cat="" class="${!filtroInv.categoria && !filtroInv.soloAlerta && !filtroInv.clase ? 'on' : ''}">Todos</button>${Object.entries(FILTROS_CLASE).map(([k, v]) => `<button data-clase="${k}" class="${filtroInv.clase === k ? 'on' : ''}">${v}</button>`).join('')}${filtroInv.soloAlerta ? '<button class="on" data-alerta>Por vencer ✕</button>' : ''}</div>
+      ${cats.length ? `<div class="cat-barra">${botonTodas('invCatTodas', cats.length)}<div class="cat-cats-wrap"><button type="button" class="cat-flecha izq" id="invIzq" aria-label="Ver categorías anteriores" hidden>‹</button><div class="filtros cat-cats" id="invCats"><button data-invcat="" class="${!filtroInv.categoria ? 'on' : ''}">Todas las categorías</button>${cats.map(([c]) => `<button data-invcat="${esc(c)}" class="${filtroInv.categoria === c ? 'on' : ''}">${esc(c)}</button>`).join('')}</div><button type="button" class="cat-flecha der" id="invDer" aria-label="Ver más categorías" hidden>›</button></div></div>` : ''}
       ${lista.length ? `<div class="lista">${lista.map(x => { const { producto: p, disponible, enConsignacion, proximoVence } = x; return `<button class="fila fila-btn" data-prod="${p.id}">${miniHTML(p.fotoId)}
           <div class="cuerpo"><div class="t1">${esc(p.nombre)}</div><div class="t2">${esc([p.referencia, p.categoria].filter(Boolean).join(' · '))} ${chipVence(proximoVence, dias)} ${chipsClase(p, x)}</div></div>
           <div class="lado">${disponible} und.<small>${enConsignacion ? enConsignacion + ' en consignación' : money(p.precio)}</small></div></button>`; }).join('')}</div>`
@@ -81,7 +86,11 @@ export function vistaInventario() {
       if (p) editarProducto(p, pintar);
       else if (await confirmar(`No hay ningún producto con el código ${c}. ¿Crear uno nuevo con ese código?`, 'Crear producto')) editarProducto({ codigoBarras: c }, pintar);
     };
-    qa('[data-cat]').forEach(b => (b.onclick = () => { filtroInv.categoria = b.dataset.cat; filtroInv.soloAlerta = false; if (!b.dataset.cat) filtroInv.clase = ''; pintar(); }));
+    qa('[data-cat]').forEach(b => (b.onclick = () => { filtroInv.categoria = ''; filtroInv.soloAlerta = false; filtroInv.clase = ''; filaInv.scroll = 0; pintar(); }));
+    const elegirCat = c => { filtroInv.categoria = c; filtroInv.soloAlerta = false; filaInv.centrar = true; pintar(); };
+    enlazarFila(q('#invCats'), q('#invIzq'), q('#invDer'), filaInv);
+    q('#invCats')?.addEventListener('click', e => { const b = e.target.closest('[data-invcat]'); if (b && !filaInv.arrastrado) elegirCat(b.dataset.invcat); });
+    q('#invCatTodas')?.addEventListener('click', () => dialogoCategorias({ cats, activa: filtroInv.categoria, elegir: elegirCat }));
     qa('[data-clase]').forEach(b => (b.onclick = () => { filtroInv.clase = filtroInv.clase === b.dataset.clase ? '' : b.dataset.clase; pintar(); }));
     q('#recibir')?.addEventListener('click', () => recibirDePropietario(null, pintar));
     q('[data-alerta]')?.addEventListener('click', () => { filtroInv.soloAlerta = false; pintar(); });

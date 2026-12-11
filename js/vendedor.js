@@ -2,6 +2,7 @@
 import * as C from './calc.js';
 import * as S from './store.js';
 import * as Cont from './continuidad.js';
+import { enlazarFila, botonTodas, dialogoCategorias } from './categorias-ui.js';
 import { icon, avatar } from './ui.js';
 import { inventario } from './pdf.js';
 import { pintarMinis, obtenerFoto, fotoLista } from './fotos.js';
@@ -307,24 +308,13 @@ let catFiltro = '', catScroll = 0, verElegida = false, arrastrado = false;
 Cont.registrarVista('catalogo', () => ({ pestanaVend, modoCliente, buscarCat, catFiltro, catScroll }),
   v => { if (!v) return; pestanaVend = v.pestanaVend || pestanaVend; modoCliente = !!v.modoCliente; buscarCat = v.buscarCat || ''; catFiltro = v.catFiltro || ''; catScroll = Number(v.catScroll) || 0; });
 /** Fila de categorías: conserva dónde quedó, muestra la elegida y permite moverla con flechas, rueda del mouse o arrastrando. */
-function enlazarCategorias() {
-  const fila = q('#catCats'); if (!fila) return;
-  const izq = q('#catIzq'), der = q('#catDer');
-  const flechas = () => { izq.hidden = fila.scrollLeft <= 4; der.hidden = fila.scrollLeft + fila.clientWidth >= fila.scrollWidth - 4; };
-  fila.scrollLeft = catScroll;
-  if (verElegida) { const on = fila.querySelector('.on'); if (on) { const r = on.offsetLeft - (fila.clientWidth - on.offsetWidth) / 2; fila.scrollLeft = Math.max(0, r); } verElegida = false; }
-  catScroll = fila.scrollLeft; flechas();
-  fila.addEventListener('scroll', () => { catScroll = fila.scrollLeft; flechas(); }, { passive: true });
-  const mover = d => fila.scrollBy({ left: d * fila.clientWidth * 0.7, behavior: 'smooth' });
-  izq.onclick = () => mover(-1); der.onclick = () => mover(1);
-  fila.addEventListener('wheel', e => { if (Math.abs(e.deltaY) > Math.abs(e.deltaX)) { fila.scrollLeft += e.deltaY; e.preventDefault(); } }, { passive: false });
-  // arrastrar con el mouse (en el computador)
-  let x0 = null, s0 = 0;
-  fila.addEventListener('pointerdown', e => { if (e.pointerType !== 'mouse') return; x0 = e.clientX; s0 = fila.scrollLeft; arrastrado = false; });
-  fila.addEventListener('pointermove', e => { if (x0 == null) return; const dx = e.clientX - x0; if (Math.abs(dx) > 5) { arrastrado = true; fila.scrollLeft = s0 - dx; } });
-  const soltar = () => { x0 = null; setTimeout(() => { arrastrado = false; }, 0); };
-  fila.addEventListener('pointerup', soltar); fila.addEventListener('pointerleave', soltar);
-}
+// estado de la fila de categorías del catálogo, compartido con enlazarFila
+const filaCat = {
+  get scroll() { return catScroll; }, set scroll(v) { catScroll = v; },
+  get centrar() { return verElegida; }, set centrar(v) { verElegida = v; },
+  get arrastrado() { return arrastrado; }, set arrastrado(v) { arrastrado = v; },
+};
+function enlazarCategorias() { enlazarFila(q('#catCats'), q('#catIzq'), q('#catDer'), filaCat); }
 // ---------- Armar un kit marcando artículos en el catálogo ----------
 let selKit = null; // { items: Map(clave -> { a, cant, talla }), continuar(items) }
 export const claveSel = a => a.productoId || 'n:' + String(a.nombre).toLowerCase();
@@ -359,7 +349,7 @@ export function vistaCatalogo({ arts: artsPlanos = [], secciones = null, banner 
     ${todos.length ? `<div class="cat-barra">
         <label class="cat-buscar">${icon('buscar')}<input id="catBuscar" type="search" placeholder="Buscar artículo, categoría o talla" value="${esc(buscarCat)}" aria-label="Buscar en el catálogo"></label>
         ${modoCliente || sel ? '' : `${vend?.editable ? `<button class="btn" id="misPrecios">${icon('dinero')}Mis precios</button>` : ''}<button class="btn pri" id="modoCliente">${icon('persona')}Mostrar a un cliente</button>`}</div>
-      ${cats.length > 1 ? `<div class="cat-cats-wrap"><button type="button" class="cat-flecha izq" id="catIzq" aria-label="Ver categorías anteriores" hidden>‹</button><div class="filtros cat-cats" id="catCats"><button data-catf="" class="${!catFiltro ? 'on' : ''}">Todo</button>${cats.map(c => `<button data-catf="${esc(c)}" class="${catFiltro === c ? 'on' : ''}">${esc(c)}</button>`).join('')}</div><button type="button" class="cat-flecha der" id="catDer" aria-label="Ver más categorías" hidden>›</button></div>` : ''}
+      ${cats.length > 1 ? `<div class="cat-barra">${botonTodas('catTodas', cats.length)}<div class="cat-cats-wrap"><button type="button" class="cat-flecha izq" id="catIzq" aria-label="Ver categorías anteriores" hidden>‹</button><div class="filtros cat-cats" id="catCats"><button data-catf="" class="${!catFiltro ? 'on' : ''}">Todo</button>${cats.map(c => `<button data-catf="${esc(c)}" class="${catFiltro === c ? 'on' : ''}">${esc(c)}</button>`).join('')}</div><button type="button" class="cat-flecha der" id="catDer" aria-label="Ver más categorías" hidden>›</button></div></div>` : ''}
       ${arts.length ? (secciones ? secciones.map(sc => { const idx = arts.map((a, i) => [a, i]).filter(([a]) => a.__sec === sc.id); return idx.length ? `<section class="cat-sec sec-${sc.id}"><div class="sec-tit"><h2>${esc(sc.titulo)}</h2>${sc.ayuda ? `<small>${esc(sc.ayuda)}</small>` : ''}</div><div class="cat-grid">${idx.map(([a, i]) => tarjeta(a, i)).join('')}</div></section>` : ''; }).join('')
         : `<div class="cat-grid">${arts.map((a, i) => tarjeta(a, i)).join('')}</div>`)
         : '<p class="muted" style="text-align:center;margin:30px 0">No hay artículos con esa búsqueda.</p>'}`
@@ -380,6 +370,10 @@ export function vistaCatalogo({ arts: artsPlanos = [], secciones = null, banner 
   pintarGrandes($app);
   q('#catBuscar')?.addEventListener('input', e => { buscarCat = e.target.value; const pos = e.target.selectionStart; repintar(); const inp = q('#catBuscar'); if (inp) { inp.focus(); inp.setSelectionRange(pos, pos); } });
   enlazarCategorias();
+  q('#catTodas')?.addEventListener('click', () => dialogoCategorias({
+    cats: cats.map(c => [c, todos.filter(a => a.categoria === c).length]), activa: catFiltro, unidad: 'artículo',
+    elegir: c => { catFiltro = c; verElegida = true; repintar(); },
+  }));
   q('#misPrecios')?.addEventListener('click', () => dialogoMisPrecios(repintar));
   q('#armarKit')?.addEventListener('click', () => armarKit());
   q('#selCancelar')?.addEventListener('click', () => { selKit = null; repintar(); });

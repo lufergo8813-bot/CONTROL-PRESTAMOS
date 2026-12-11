@@ -214,6 +214,10 @@ La primera persona creada en Supabase es la **administradora**. Solo ella ve a t
 - Al terminar: **1. Enviar datos por WhatsApp** (texto con la app, el proyecto, la clave pública y su correo; "Contraseña: te la envío aparte") y **2. Enviar contraseña en imagen**: elige WhatsApp en el menú de compartir y, **antes de enviar, toca el ①** para que sea de una sola vista. Puedes enviarla varias veces mientras la ventana esté abierta.
 - La contraseña no queda guardada. Para enviarla otra vez después, usa **Nueva contraseña** en la lista de Usuarios (la anterior deja de servir).
 
+## Categorías más fáciles (versión 2.17)
+- En **Inventario** los filtros van en dos filas: arriba *Todos, Usados, De propietarios, Nuevos*; abajo las categorías, que se deslizan con el dedo o con las flechas ‹ ›, no se devuelven al principio y dejan centrada la que elegiste.
+- El botón **Categorías** (con el número de categorías) abre una ventana con todas, en cuadrícula, con buscador y la cantidad de productos de cada una. Igual en el **Catálogo**.
+
 ## Actualizar la app en el futuro
 
 Después de cambiar archivos, edite `VERSION` en `sw.js` (p. ej. `prestamos-v2.0.1`), suba los cambios. Los dispositivos tomarán la versión nueva al reabrir la app (a veces requiere cerrarla y abrirla dos veces).

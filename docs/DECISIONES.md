@@ -76,6 +76,10 @@
 - La contraseña nunca se guarda (ni en localStorage ni en Supabase como texto); la imagen se genera en el dispositivo (canvas) y se comparte con la Web Share API. "Ver una vez" lo marca la usuaria en WhatsApp: una web no puede activarlo.
 - Errores de Supabase se muestran con su mensaje, sin el JSON técnico.
 
+## Versión 2.17
+- `js/categorias-ui.js`: `enlazarFila` (flechas, rueda, arrastre, conserva posición, centra la elegida) compartida por catálogo e inventario; `dialogoCategorias` con cuadrícula, buscador y conteos.
+- Inventario: clase (usado/comisión/nuevo) separada de categoría; "Todos" limpia ambos.
+
 ## Mejoras posibles
 - Firma digital certificada (proveedor autorizado por ONAC) para fuerza ejecutiva plena.
 - Recordatorio por WhatsApp (enlace prellenado).
