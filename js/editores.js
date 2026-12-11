@@ -34,7 +34,7 @@ export function editarPersona(per, despues) {
 export function editarCuenta(c, despues) {
   modal(`<h2>${c ? 'Editar cuenta' : 'Nueva cuenta'}</h2><form id="fc">
     <label for="cNom">Nombre de la cuenta</label><input id="cNom" name="nombre" required value="${esc(c?.nombre || '')}" placeholder="Ej.: Ahorros Bancolombia, Nequi, Efectivo">
-    <div class="f2"><div><label for="cBan">Banco o entidad</label><input id="cBan" name="banco" value="${esc(c?.banco || '')}"></div><div><label for="cNum">Número de cuenta <span class="muted">(o últimos 4 dígitos)</span></label><input id="cNum" name="numero" inputmode="numeric" value="${esc(c?.numero || '')}" maxlength="6"></div></div>
+    <div class="f2"><div><label for="cBan">Banco o entidad</label><input id="cBan" name="banco" value="${esc(c?.banco || '')}"></div><div><label for="cNum">Últimos 4 dígitos</label><input id="cNum" name="numero" inputmode="numeric" value="${esc(c?.numero || '')}" maxlength="6"></div></div>
     <div class="acciones"><button class="btn pri">${icon('check')}Guardar cuenta</button><button type="button" class="btn ghost" data-cerrar>Cancelar</button></div></form>`, (box, cerrar) => {
     q('#fc', box).onsubmit = ev => {
       ev.preventDefault();

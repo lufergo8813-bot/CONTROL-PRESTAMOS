@@ -84,7 +84,7 @@ Límite: Gmail gratuito permite ~100 destinatarios por día desde Apps Script. P
 
 **6.1 Subir los archivos nuevos a GitHub.** En el repositorio: **Add file → Upload files** → arrastre **todo el contenido** de la carpeta (archivos y carpetas) → **Commit changes**. GitHub reemplaza los que tienen el mismo nombre. Verifique que aparezcan `firmar.html` y, dentro de `js`, los archivos nuevos (`comun.js`, `legal.js`, `pagare-ui.js`, etc.).
 
-**6.2 Actualizar el cartero (Apps Script)** en la ventana de la cuenta dedicada (versión 3: incluye el envío del Excel del inventario):
+**6.2 Actualizar el cartero (Apps Script)** en la ventana de la cuenta dedicada:
 1. Abra el proyecto **Prestamos Mailer**, seleccione todo el código (Ctrl + A), bórrelo y pegue el nuevo `apps-script/Code.gs`. Guarde.
 2. Seleccione la función **`instalarRecordatorios`** → **Ejecutar**. Google pedirá permisos nuevos (Drive, conexión a servicios externos y ejecución programada): **Revisar permisos → Configuración avanzada → Ir a Prestamos Mailer → Permitir**. Debe decir "Listo: recordatorios programados…".
 3. (Opcional) Ejecute **`probarUsura`**: en el registro debe aparecer la tasa del mes leída de la Superfinanciera.
@@ -92,109 +92,7 @@ Límite: Gmail gratuito permite ~100 destinatarios por día desde Apps Script. P
 
 **6.3 En la app:** Ajustes → **Quién presta** (agregue al menos uno con documento y ciudad), **Tu correo para informes**, revise **Tasa máxima legal** y **Recordatorios** → **Enviar agenda ahora**. Si "Probar conexión" dice "versión antigua", repita 6.2-4.
 
-Si usa sincronización (Supabase), ejecute de nuevo `supabase/schema.sql` en el SQL Editor: agrega las colecciones de productos y fotos.
-
 Qué guarda el servicio en Google Drive de la cuenta dedicada (carpeta *Control de Prestamos (no borrar)*): la agenda de recordatorios, los pagarés enviados para firma y los PDF firmados.
-
-## Paso 7. Usuarios, roles y dispositivos (versión 2.3)
-
-La primera persona creada en Supabase es la **administradora**. Solo ella ve a todos los usuarios y sus dispositivos.
-
-| Rol | Qué puede hacer |
-|---|---|
-| Administradora | Todo, y además dar y quitar accesos y desconectar dispositivos |
-| Socia | Ve y registra todo (préstamos, consignaciones, inventario), pero no administra usuarios |
-| Inventario | Solo ve el inventario y la auditoría; puede crear productos, lotes y conteos. No ve préstamos ni datos de personas |
-| Vendedor | Solo ve la mercancía que tiene en consignación (sin su costo ni sus notas), lo que debe, su puntaje y sus movimientos. Reporta ventas y devoluciones, que usted confirma |
-
-1. Si ya había ejecutado `schema.sql` antes de la versión 2.3, ejecútelo **otra vez** completo (SQL Editor → pegar → Run). No borra datos.
-2. Conecte primero su propio dispositivo (Ajustes → Sincronización).
-3. Para dar acceso a alguien: en Supabase → **Authentication → Users → Add user → Create new user** (correo de esa persona, una contraseña, **Auto Confirm User**). Luego en la app → **Ajustes → Usuarios y dispositivos → Dar acceso** → correo, nombre y rol.
-4. Entregue a esa persona: el enlace de la app, la Project URL, la clave pública, su correo y su contraseña (el botón **Copiar** los arma). Ella los pone en Ajustes → Sincronización.
-5. Para terminar el acceso: **Quitar acceso**. Esa persona deja de ver datos de inmediato y sus dispositivos se desconectan. En su dispositivo, la persona de inventario puede usar **Terminar y borrar datos de este dispositivo**.
-6. **Desconectar** cierra un dispositivo concreto (por ejemplo, uno perdido) sin quitarle el acceso a la persona.
-
-### Catálogo del vendedor y vista previa (versión 2.8)
-- El vendedor abre su app en **Catálogo**: sus artículos con foto grande, precio, tallas y si es usado. Toca uno para verlo en pantalla completa, pasar al siguiente deslizando y **Compartir** la foto con el precio (por WhatsApp u otra app).
-- **Mostrar a un cliente** deja solo el catálogo, sin menús ni cantidades ni deudas. En **Mi cuenta** está lo que debe, sus reportes y movimientos.
-- La administradora puede ver la app como cualquier vendedor en **Más → Ver como vendedor** (o desde Usuarios y dispositivos). Es solo una vista previa: no guarda reportes.
-
-### Precios de venta con % de ganancia (versión 2.12)
-- Inventario → **Precios con %**. Escribe una ganancia general y, si quieres, una por categoría (la categoría manda sobre la general). El % se suma al costo y el precio se redondea a la centena siguiente: costo $70.000 con 30% → $91.000.
-- Por defecto solo llena los productos sin precio; marca "Reemplazar también los precios que ya existen" para recalcular todos.
-- Antes de aplicar ves la lista con el costo, el precio de hoy y el nuevo, y puedes cambiar el % de un artículo en su fila (uno por uno).
-- No se calculan los productos sin costo ni los de propietarios por comisión (esos se ponen a mano). Los % quedan guardados para la próxima vez.
-- **Después de aplicar, el precio se mantiene solo** (versión 2.12.1): los productos nuevos sin precio y los que cambien de costo se recalculan con el % de su categoría (o el general). Lo hace la app de la administradora o la socia unos segundos después de cada cambio, también con lo que registre la persona de inventario.
-- Un precio escrito a mano en el producto (o en "Completar costos y precios", o en la plantilla de Excel) queda **fijo** y no se recalcula. Para volverlo automático, borra el precio en el producto.
-- En el formulario del producto, debajo del precio, dice si es automático (y con qué %) o fijo.
-- **La persona de inventario no puede cambiar el precio de venta** (versión 2.12.2): lo ve, pero no puede escribirlo; en "Completar costos" y en la plantilla de Excel su precio no se toma. El costo sí lo puede escribir. En Supabase hay una regla que conserva el precio aunque llegue cambiado desde ese usuario.
-- Al cambiar precios, cambia lo que ven los vendedores como "te cuesta" en el catálogo; las consignaciones ya entregadas no cambian.
-
-### Kits de los vendedores (versión 2.11)
-- En "Lo que tengo", el vendedor toca **Armar kit**: elige artículos de lo que tiene y del catálogo general, con cantidad y talla, y pone su precio al cliente. La app le dice cuánto le cuesta y cuánto gana.
-- La foto del kit son las fotos de sus artículos, en pequeño, en el mismo cuadro.
-- Si le falta algo, el kit dice "Te faltan artículos" y con **Pedir lo que falta** te llegan los pedidos (en Inicio) con la nota del kit.
-- **Reportar venta del kit** crea los reportes de venta de cada artículo, a tu precio, por confirmar como siempre.
-- En el modo cliente solo salen los kits que puede armar completos, con su precio.
-- Tú y tu socia ven los kits de cada vendedor en Inventario → Kits ("Kits de tus vendedores") y en "Ver como vendedor".
-
-### Kits y precios propios de los vendedores (versión 2.10)
-- **Kits:** Inventario → **Kits** → Nuevo kit. Eliges los artículos (con cantidad y talla), el precio del kit y, si quieres, una foto (si no, usa la del primer artículo). La app muestra cuánto suman por separado, el costo, la ganancia y cuántos kits alcanzan con lo que hay en bodega.
-- Al agregar del inventario en una consignación o venta directa, los kits aparecen arriba. Se descuenta cada artículo del inventario (lotes que vencen primero) y el precio del kit se reparte entre sus artículos según su precio individual; la suma da exactamente el precio del kit.
-- Los kits salen en el catálogo (etiqueta "Kit", con su contenido) y en el catálogo general de los vendedores, que también los pueden pedir.
-- **Precio para el vendedor:** es el precio de venta del producto (o del kit). El vendedor lo ve como "te cuesta".
-- **Precio propio del vendedor:** en su catálogo, "Mis precios" pone un margen general (redondeado al mil siguiente) y en cada artículo puede escribir su propio precio. Al tocar "Mostrar a un cliente" se ve su precio, no lo que le cuesta. Tú y tu socia ven esos precios al abrir un artículo en Catálogo ("Precio de tus vendedores al cliente") y en "Ver como vendedor".
-- Las fotos del catálogo ya no parpadean: se reutilizan las fotos ya cargadas y la pantalla no se redibuja mientras se muestra a un cliente.
-
-### Costo estimado (versión 2.9.1)
-- Los productos cuyo costo se calculó con precios de internet muestran la etiqueta **Costo estimado** y, al abrirlos, de dónde salió el precio. Al escribir el costo real (en pesos o en dólares) deja de ser estimado.
-
-### Permiso de catálogo por vendedor y vista en dos secciones (versión 2.13)
-- El catálogo general ya no es para todos los vendedores: en **Más → Usuarios**, cada vendedor tiene la casilla "Puede ver el catálogo general y pedir artículos". Empiezan sin permiso. En Supabase hay una regla que no le entrega esos datos a un vendedor sin permiso.
-- El vendedor ve una sola pestaña **Catálogo** con dos secciones: arriba **Tu mercancía** (fondo verde, etiqueta "Tienes N", y sus kits) y abajo **Para pedir** (borde punteado, botón "Pedir" en la tarjeta, y "Ya tienes N" si ya tiene algunas).
-- En "Mostrar a un cliente" salen **Disponible** y **Disponible por encargo**, sin cantidades ni botones de pedido.
-- Los kits del vendedor que ya puede armar completos van en "Tu mercancía"; los que aún no, en "Para pedir" con el botón "Pedir lo que falta", y al cliente se le muestran como encargo con el precio del vendedor (si lo que falta se puede pedir). Un vendedor sin permiso solo arma kits con su propia mercancía.
-- **Ver como vendedor** lista a todos tus vendedores (personas con usuario de vendedor), tengan o no mercancía, con su número de consignaciones y si tienen el catálogo general.
-- Se corrigió un error por el que una foto que aún no había llegado al dispositivo no aparecía hasta recargar la app.
-
-### Catálogo general y pedidos (versión 2.9)
-- **Tú y tu socia:** Más → **Catálogo** (o Inventario → Ver catálogo). Muestra todo lo que hay en bodega con fotos grandes, cantidad disponible y cuánto hay en consignación, con filtro por categoría y **Mostrar a un cliente** (oculta cantidades).
-- **Vendedores:** su app tiene tres pestañas: **Lo que tengo** (su consignación), **Catálogo general** (todo lo disponible, sin cantidades, costos ni propietarios) y **Mi cuenta**.
-- **Ocultar un artículo** a los vendedores: ábrelo en el inventario y marca "Ocultar del catálogo de vendedores". Para apagar el catálogo general completo: Ajustes → Inventario.
-- **Pedir:** el vendedor toca un artículo del catálogo general → **Pedir** (cantidad, talla, nota). Te aparece en Inicio en "Pedidos de vendedores": **Entregar en consignación** (abre la consignación ya llena con la persona y los productos), **Atendido** o **No disponible** (con motivo). El vendedor ve el estado en Mi cuenta → Mis pedidos.
-- El catálogo general se publica solo desde la app de la administradora o la socia cada vez que cambia el inventario (requiere tener la sincronización activa).
-
-### Vendedores (versión 2.4)
-1. El vendedor debe estar registrado en **Personas** (es la persona a quien le entrega la consignación).
-2. Cree su usuario en Supabase (Add user, Auto Confirm) y en la app → **Dar acceso** → rol **Vendedor** → elija la persona.
-3. El vendedor entra con sus datos y ve **Mi mercancía**. Cuando vende, toca **Reportar venta**; cuando devuelve, **Reportar devolución**.
-4. Usted ve los reportes en **Inicio** y en la consignación. **Confirmar** abre el registro de la venta ya lleno (puede corregir el valor y elegir la cuenta). **No aceptar** pide un motivo que el vendedor verá.
-5. Mientras un reporte esté por confirmar, no baja la deuda ni la mora.
-
-## Ventas directas (versión 2.5)
-- **Registrar → Venta directa.** Elige el cliente, agrega productos del inventario (se descuentan primero los lotes que vencen antes) o un **producto que no está en el inventario**, con su foto (la app registra su entrada y su salida al mismo tiempo).
-- Puedes bajar el precio de cada producto o poner un **descuento general** en pesos o porcentaje.
-- **De contado**: queda pagada y registrada en la cuenta que elijas. **A cuotas**: cuota inicial opcional, número de cuotas, cada cuánto, primera fecha e interés opcional. La mora y los recordatorios funcionan igual que en los préstamos y los pagos cuentan para el puntaje.
-- En la venta: **Registrar pago** para las cuotas y **Devolución** para productos devueltos (vuelven al inventario y bajan la deuda, con el descuento aplicado proporcionalmente).
-- En **Cartera** hay un filtro **Ventas**.
-- En **Informes → Ventas** ves, por periodo, lo vendido (directas y en consignación), costo, ganancia y margen, ventas por mes, productos más vendidos, por cliente, lo que está por cobrar y la mercancía en consignación. Se puede descargar en PDF o enviar por correo.
-
-## Usados, propietarios, dólares y tallas (versión 2.7)
-- Cada producto tiene **Clasificación**: Nuevo o Usado, y **Propietario** (libre si es tuyo).
-- Si tiene propietario: **Por comisión** (sigue siendo del propietario; tú ganas tu %) o **Compra directa** (se lo compraste para revender).
-- **Recibir de un propietario** (en Inventario): eliges el propietario una vez y registras varios artículos en filas, con talla, cantidad, precio y foto. Mismo nombre con distintas tallas = un producto con sus tallas.
-- **Costo en dólares**: costo en USD y la TRM del día de ingreso (botón **Traer TRM** trae la oficial). Se guarda el costo en pesos con esa TRM.
-- **Tallas**: marca "Se vende por tallas"; cada entrada lleva su talla y al vender eliges la talla.
-- **Propietarios** (en Inventario): cuánto vendiste de cada uno, tu comisión, lo que le debes (de lo ya cobrado) y lo que le deberás; **Registrar pago** guarda lo que le pagas.
-- La plantilla de Excel trae columnas nuevas: Talla, Condición, Propietario, Modalidad, Comisión %, Moneda del costo y TRM.
-
-## Paso 8. Carga masiva y auditoría del inventario
-
-- **Valor de la bodega**: en Inventario ves el valor a costo y a precio de venta. Si hay productos sin costo o sin precio, aparece **Completar costos y precios**, una tabla para escribirlos todos de una vez. También puedes completarlos con la plantilla (fila con el nombre, costo, precio y Cantidad 0).
-
-- **Inventario → Cargar en bloque (plantilla)** → *Descargar plantilla*. Una fila por producto y lote. La foto se puede pegar sobre la celda de la columna Foto, o escribir el nombre del archivo y luego tocar **Elegir fotos**.
-- Al cargar el archivo, la app muestra cada fila como *Producto nuevo*, *Lote nuevo*, *Omitido: ya existe* o *Con error*, y solo guarda cuando usted confirma. Cargar el mismo archivo dos veces no duplica nada.
-- **Auditoría**: elija qué parte del inventario auditar (todo, varias categorías o una sola; la muestra se calcula sobre esa parte), el nivel AQL, la app toma la muestra al azar, se cuenta lo físico (sin ver la cifra del sistema) y se califica. Si hay diferencias, la administradora o la socia deciden si se ajusta el inventario. Todo queda en el historial. La administradora y la socia pueden dejar **comentarios** en cada auditoría; la persona de inventario los ve pero no los modifica.
 
 ## Actualizar la app en el futuro
 
