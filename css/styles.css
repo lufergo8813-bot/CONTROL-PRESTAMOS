@@ -440,3 +440,13 @@ body.modo-cliente .cat-card.pedir { border-color: #ddd8ef; }
 .barra-kit > div { flex: 1; line-height: 1.25; }
 .barra-kit small { color: var(--suave); font-weight: 700; }
 @media (min-width: 900px) { .barra-kit { bottom: 20px; } }
+
+/* v2.15 · formato del plan de pagos en el pagaré */
+.formato-plan { border: 1px solid var(--linea); border-radius: 14px; padding: 10px 14px 12px; margin: 6px 0 12px; }
+.formato-plan legend { font-weight: 700; padding: 0 6px; }
+.formato-plan label { display: flex; align-items: center; gap: 8px; margin: 6px 0 0; font-weight: 500; cursor: pointer; }
+.formato-plan input { width: auto; margin: 0; }
+
+/* v2.15 · aviso al retomar un formulario después de que el sistema cerró la app */
+.retomado { position: fixed; left: 50%; top: calc(62px + env(safe-area-inset-top)); transform: translateX(-50%); z-index: 400; display: flex; align-items: center; gap: 12px; background: var(--tinta); color: #fff; padding: 10px 12px 10px 16px; border-radius: 14px; box-shadow: 0 8px 24px rgba(46, 42, 71, .25); font-weight: 600; font-size: 15px; max-width: calc(100vw - 24px); }
+.retomado button { background: rgba(255, 255, 255, .16); color: #fff; border: 0; border-radius: 10px; padding: 7px 12px; font: inherit; cursor: pointer; }

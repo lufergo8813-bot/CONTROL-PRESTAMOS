@@ -33,6 +33,7 @@ export function datosPagare({ prestamo: p, persona = {}, acreedor = {}, ajustes:
     admin: { ...(p.admin || {}) }, mora: p.mora?.activa !== false,
     plan: { tipo: p.plan?.tipo || 'libre', periodo: p.plan?.periodo, diasPeriodo: p.plan?.diasPeriodo, numCuotas: p.plan?.numCuotas },
     cuotas: crono.filas.map(f => ({ n: f.n, fecha: f.fecha, capital: f.capital, interes: f.interes, admin: f.admin, total: f.cuota })),
+    desglose: false, // plan de pagos del pagaré: solo el total de cada cuota (se elige en la ventana del pagaré)
     vencimientoFinal: crono.filas.length ? crono.filas[crono.filas.length - 1].fecha : (p.fechaLimite || ''),
     productos: esCons ? (p.productos || []).map(x => ({ descripcion: x.descripcion, cantidad: Number(x.cantidad), valorUnitario: Number(x.valorUnitario) })) : null,
   };
@@ -73,6 +74,9 @@ export function textoPagare(d) {
   };
 }
 
+/** Plan de pagos del pagaré con capital, interés y administración. Los pagarés anteriores a v2.15 (sin el campo) lo tenían. */
+export const conDesglose = d => d?.desglose !== false;
+
 /** Texto canónico para calcular la huella digital (SHA-256) de lo que se firma. */
 export function canonico(d) {
   const orden = o => (Array.isArray(o) ? o.map(orden) : o && typeof o === 'object' ? Object.keys(o).sort().reduce((r, k) => ((r[k] = orden(o[k])), r), {}) : o);
@@ -94,8 +98,10 @@ export function pagareHTML(d, esc = s => String(s ?? '')) {
     <dl>${t.encabezado.map(([k, v]) => `<dt>${esc(k)}</dt><dd>${esc(v)}</dd>`).join('')}</dl>
     <p>${esc(t.cuerpo)}</p>
     <ol>${t.clausulas.map(c => `<li><b>${esc(c.t)}.</b> ${esc(c.x)}</li>`).join('')}</ol>
-    ${d.cuotas.length ? `<h3>Plan de pagos</h3><div class="tabla"><table><thead><tr><th>N°</th><th>Fecha</th><th class="num">Capital</th><th class="num">Interés</th>${d.cuotas.some(c => c.admin) ? '<th class="num">Admón.</th>' : ''}<th class="num">Total</th></tr></thead><tbody>
-      ${d.cuotas.map(c => `<tr><td>${c.n}</td><td>${F(c.fecha)}</td><td class="num">${$(c.capital)}</td><td class="num">${$(c.interes)}</td>${d.cuotas.some(x => x.admin) ? `<td class="num">${$(c.admin)}</td>` : ''}<td class="num"><b>${$(c.total)}</b></td></tr>`).join('')}</tbody></table></div>` : ''}
+    ${d.cuotas.length ? (conDesglose(d) ? `<h3>Plan de pagos</h3><div class="tabla"><table><thead><tr><th>N°</th><th>Fecha</th><th class="num">Capital</th><th class="num">Interés</th>${d.cuotas.some(c => c.admin) ? '<th class="num">Admón.</th>' : ''}<th class="num">Total</th></tr></thead><tbody>
+      ${d.cuotas.map(c => `<tr><td>${c.n}</td><td>${F(c.fecha)}</td><td class="num">${$(c.capital)}</td><td class="num">${$(c.interes)}</td>${d.cuotas.some(x => x.admin) ? `<td class="num">${$(c.admin)}</td>` : ''}<td class="num"><b>${$(c.total)}</b></td></tr>`).join('')}</tbody></table></div>`
+      : `<h3>Plan de pagos</h3><div class="tabla"><table><thead><tr><th>N°</th><th>Fecha</th><th class="num">Valor de la cuota</th></tr></thead><tbody>
+      ${d.cuotas.map(c => `<tr><td>${c.n}</td><td>${F(c.fecha)}</td><td class="num"><b>${$(c.total)}</b></td></tr>`).join('')}</tbody></table></div>`) : ''}
     ${d.productos?.length ? `<h3>Mercancía entregada</h3><div class="tabla"><table><thead><tr><th>Producto</th><th class="num">Cant.</th><th class="num">Valor unit.</th><th class="num">Total</th></tr></thead><tbody>${d.productos.map(x => `<tr><td>${esc(x.descripcion)}</td><td class="num">${x.cantidad}</td><td class="num">${$(x.valorUnitario)}</td><td class="num">${$(x.cantidad * x.valorUnitario)}</td></tr>`).join('')}</tbody></table></div>` : ''}
     <p>${esc(t.cierre)}</p></article>`;
 }

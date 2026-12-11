@@ -203,6 +203,11 @@ La primera persona creada en Supabase es la **administradora**. Solo ella ve a t
 - Al cargar el archivo, la app muestra cada fila como *Producto nuevo*, *Lote nuevo*, *Omitido: ya existe* o *Con error*, y solo guarda cuando usted confirma. Cargar el mismo archivo dos veces no duplica nada.
 - **Auditoría**: elija qué parte del inventario auditar (todo, varias categorías o una sola; la muestra se calcula sobre esa parte), el nivel AQL, la app toma la muestra al azar, se cuenta lo físico (sin ver la cifra del sistema) y se califica. Si hay diferencias, la administradora o la socia deciden si se ajusta el inventario. Todo queda en el historial. La administradora y la socia pueden dejar **comentarios** en cada auditoría; la persona de inventario los ve pero no los modifica.
 
+## Pagaré y retomar en el iPad (versión 2.15)
+- **Plan de pagos del pagaré:** al abrir un pagaré nuevo eliges si el plan va con **solo el total de cada cuota** (viene marcado así) o **con capital, interés y administración**. Se puede cambiar mientras no se haya enviado ni firmado. Los pagarés firmados antes de esta versión se quedan como estaban.
+- **Plan de pagos detallado:** en la ventana del pagaré, botón *Plan de pagos detallado*: ver o descargar el PDF con el detalle de cada cuota, o enviarlo por correo al deudor. No cambia el pagaré.
+- **Retomar donde ibas:** si el iPad cierra la app al cambiar de aplicación, al volver (hasta 12 horas) abre la misma pantalla, en la misma posición, con el formulario que estabas llenando (préstamo, consignación, venta, producto, kit, persona o abono) y con la categoría o búsqueda del catálogo. Aparece el aviso *Seguimos con lo que estabas llenando* con el botón *Descartar*. Las fotos recién tomadas y la selección de artículos para un kit en el catálogo no se retoman.
+
 ## Actualizar la app en el futuro
 
 Después de cambiar archivos, edite `VERSION` en `sw.js` (p. ej. `prestamos-v2.0.1`), suba los cambios. Los dispositivos tomarán la versión nueva al reabrir la app (a veces requiere cerrarla y abrirla dos veces).

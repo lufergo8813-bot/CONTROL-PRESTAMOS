@@ -1,6 +1,7 @@
 // Vendedores: ven solo su mercancía en consignación y reportan ventas y devoluciones, que la administradora confirma.
 import * as C from './calc.js';
 import * as S from './store.js';
+import * as Cont from './continuidad.js';
 import { icon, avatar } from './ui.js';
 import { inventario } from './pdf.js';
 import { pintarMinis, obtenerFoto, fotoLista } from './fotos.js';
@@ -97,6 +98,7 @@ export function vistaVendedor(opts = {}) {
     const deItemKV = it => ({ a: { productoId: it.productoId, nombre: it.nombre, precio: it.precioBase, fotoId: it.fotoId }, cant: Number(it.cantidad || 1), talla: it.talla || '' });
     const editarKV = (k, precioInicial) => KV.editarKitV(k, { arts: [...propios, ...generales], doc: preciosDe(S.syncCfg().persona), guardar: guardarPrecios, despues: repintar, precioInicial,
       desdeCatalogo: estado => { iniciarSeleccionKit({ items: estado.items.map(deItemKV), continuar: its => editarKV({ ...estado, items: its.map(aItemKV) }, estado.precio) }); pestanaVend = 'catalogo'; repintar(); window.scrollTo(0, 0); } });
+    Cont.registrarAbridor('kitv', (ref, est) => est?.k && editarKV(est.k, est.precio));
     const armarDesdeCatalogo = () => { iniciarSeleccionKit({ continuar: its => editarKV({ nombre: '', items: its.map(aItemKV) }) }); repintar(); window.scrollTo(0, 0); };
     const tiene = new Map(propios.filter(a => a.productoId).map(a => [a.productoId, a.total]));
     const paraPedir = generales.map(g => ({ ...g, yaTienes: tiene.get(g.productoId) || 0 })).filter(g => !modoCliente || !g.yaTienes);
@@ -301,6 +303,9 @@ const fotosListas = a => (a.fotos?.length ? a.fotos.some(fotoLista) : !!(a.fotoI
 const fotoArt = a => a.fotos?.length ? `<span class="collage n${Math.min(4, a.fotos.length)}">${a.fotos.slice(0, 4).map(id => imgGrande(id)).join('')}</span>` : a.fotoId ? imgGrande(a.fotoId) : '';
 
 let catFiltro = '', catScroll = 0, verElegida = false, arrastrado = false;
+// iPad: recordar pestaña, modo cliente, búsqueda y categoría del catálogo si la app se cierra
+Cont.registrarVista('catalogo', () => ({ pestanaVend, modoCliente, buscarCat, catFiltro, catScroll }),
+  v => { if (!v) return; pestanaVend = v.pestanaVend || pestanaVend; modoCliente = !!v.modoCliente; buscarCat = v.buscarCat || ''; catFiltro = v.catFiltro || ''; catScroll = Number(v.catScroll) || 0; });
 /** Fila de categorías: conserva dónde quedó, muestra la elegida y permite moverla con flechas, rueda del mouse o arrastrando. */
 function enlazarCategorias() {
   const fila = q('#catCats'); if (!fila) return;

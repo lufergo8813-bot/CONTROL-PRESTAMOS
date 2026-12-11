@@ -2,6 +2,7 @@
 // Se guardan en su documento de precios (reportes, id pv-<persona>): el kit en `kits` y su precio al cliente en `precios['vk:<id>']`.
 import * as C from './calc.js';
 import * as S from './store.js';
+import * as Cont from './continuidad.js';
 import { icon } from './ui.js';
 import { esc, q, money, num, toast, modal, confirmar } from './comun.js';
 
@@ -54,6 +55,7 @@ export function editarKitV(kit, { arts, doc, guardar, despues, precioInicial = n
     <label for="kvPrecio" style="margin-top:12px">Tu precio al cliente</label><input id="kvPrecio" type="number" inputmode="decimal" min="0" step="any" value="${esc(precioActual || '')}">
     <p class="hint" id="kvRes2"></p>
     <div class="acciones"><button class="btn pri">${icon('check')}Guardar kit</button>${existe ? `<button type="button" class="btn ghost peligro" id="kvDel">${icon('borrar')}Eliminar</button>` : ''}<button type="button" class="btn ghost" data-cerrar>Cancelar</button></div></form>`, (box, cerrar) => {
+    Cont.borrador('kitv:' + k.id, () => ({ k, precio: num(q('#kvPrecio', box)?.value) || null }), { el: q('#fkv', box), modal: true, tipo: 'kitv', ref: k.id, campos: true });
     const cuesta = () => k.items.reduce((s, it) => s + Number(it.precioBase || 0) * Number(it.cantidad || 1), 0);
     const resumen = () => { const c = cuesta(), pr = num(q('#kvPrecio', box).value); q('#kvRes2', box).textContent = k.items.length ? `Te cuesta ${money(c)}.${pr ? ` Ganas ${money(pr - c)} por kit.` : ''}` : 'Agrega al menos dos artículos.'; };
     const pintarItems = () => {

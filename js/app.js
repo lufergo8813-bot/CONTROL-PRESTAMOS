@@ -1,5 +1,6 @@
 import * as C from './calc.js';
 import * as S from './store.js';
+import * as Cont from './continuidad.js';
 import { generarPDF, nombreArchivo, pdfBase64 } from './pdf.js';
 import { cuerpoCorreo, enviarCorreo, probarServicio, servicio } from './email.js';
 import { icon, ilus, avatar, anillo } from './ui.js';
@@ -306,6 +307,7 @@ function detalleScore(s) {
     <b>${esc(s.etiqueta)}</b><div class="muted">${s.aTiempo} de ${s.vencidas} pagos a tiempo · atraso promedio ${s.promedioDias} días · máximo ${s.maxDias} días${s.vencidasHoy ? ` · ${s.vencidasHoy} cuota(s) vencida(s) hoy` : ''} · ${s.pagados} operación(es) saldada(s)</div></div></div>`;
 }
 
+Cont.registrarAbridor('abono', ref => { const p = ref && S.obtener('prestamos', ref.prestamoId); if (p) dialogoAbono(p, ref.abonoId ? S.obtener('abonos', ref.abonoId) : null); });
 function dialogoAbono(p, abono = null) {
   const e0 = estadoDe(p);
   const sugerido = abono?.valor ?? (e0.atraso ? e0.atraso + e0.moraPendiente : e0.proxima?.pendiente || '');
@@ -324,6 +326,7 @@ function dialogoAbono(p, abono = null) {
     <label for="abNota">Nota <span class="muted">(opcional)</span></label><input id="abNota" name="nota" value="${esc(abono?.nota || '')}" placeholder="Transferencia, efectivo, comprobante…">
     <div id="aplic" class="info"></div>
     <div class="acciones"><button class="btn pri">${icon('check')}${abono ? 'Guardar cambios' : 'Registrar abono'}</button><button type="button" class="btn ghost" data-cerrar>Cancelar</button></div></form>`, (box, cerrar) => {
+    Cont.borrador('abono:' + p.id + ':' + (abono?.id || 'nuevo'), null, { el: q('#fab', box), modal: true, tipo: 'abono', ref: { prestamoId: p.id, abonoId: abono?.id || null }, campos: true });
     const f = q('#fab', box);
     const otros = () => abonosDe(p.id).filter(a => a.id !== abono?.id);
     const prev = () => {
@@ -531,7 +534,7 @@ function vistaAjustes() {
   ${S.rol() === 'admin' ? sec('personas', 'lav-cl', 'Usuarios y dispositivos', '<div id="usuariosCont"></div>', 'usuarios') : ''}
   ${sec('respaldo', 'mant', 'Copia de seguridad', `<p class="muted">Descarga una copia de tus datos de vez en cuando. Al importar, se combinan con los actuales; no se borra nada.</p>
     <div class="acciones"><button class="btn" id="exp">${icon('respaldo')}Descargar copia</button><label class="btn" style="margin:0">Importar copia<input type="file" id="imp" accept=".json,application/json" hidden></label></div>`)}
-  <p class="muted" style="text-align:center">Versión 2.14. En este dispositivo: ${S.listar('prestamos').length} operaciones y ${S.listar('abonos').length} movimientos.</p>`;
+  <p class="muted" style="text-align:center">Versión 2.15. En este dispositivo: ${S.listar('prestamos').length} operaciones y ${S.listar('abonos').length} movimientos.</p>`;
 
   if (location.hash.includes('#recordatorios')) setTimeout(() => q('#recordatorios')?.scrollIntoView(), 50);
   // Los ajustes se guardan solos al cambiar cada campo (y también con el botón).
@@ -623,7 +626,10 @@ if (!S.listar('prestamistas', { incluirBorrados: true }).length && aj().prestami
 }
 if ('serviceWorker' in navigator && location.protocol !== 'file:') navigator.serviceWorker.register('sw.js').catch(console.warn);
 pintarSync();
+// iPad: al volver a la app después de que el sistema la cerró, retomar donde iba (hasta 12 horas)
+Cont.iniciar({ rol: () => S.rol() });
 pintar();
+Cont.despuesDePintar();
 setTimeout(() => {
   sincronizarAgenda().catch(e => console.warn('Agenda:', e.message));
   verificarPagares().catch(() => {});

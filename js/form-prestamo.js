@@ -1,6 +1,7 @@
 // Formulario de préstamo en una sola pantalla con vista previa en vivo.
 import * as C from './calc.js';
 import * as S from './store.js';
+import * as Cont from './continuidad.js';
 import { icon } from './ui.js';
 import { $app, esc, q, qa, aj, dec, money, F, Fc, num, toast, opciones, persona, abonosDe, siguienteCodigo, prestamistas, scoreDe, chipScore, avisoUsuraHTML, enlazarUsura, etiquetaCuenta } from './comun.js';
 import { editarPersona, editarCuenta, editarPrestamista } from './editores.js';
@@ -23,6 +24,9 @@ export function formPrestamo(id) {
   p.cuentaDeudor = p.cuentaDeudor || { banco: '', tipo: 'Ahorros', numero: '' };
   p.mora = p.mora || { activa: true }; p.recordatorio = p.recordatorio || { activo: true, dias: 3 };
   let primeraTocada = !!existente, generarPagare = !existente || !pagareDe(existente);
+  // iPad: si la app se cerró con este formulario a medio llenar, retomarlo
+  const ret = Cont.borrador('prestamo:' + (id || 'nuevo'), () => ({ p, primeraTocada, generarPagare }), { el: () => document.getElementById('fp') });
+  if (ret?.p) { Object.assign(p, ret.p); primeraTocada = !!ret.primeraTocada; generarPagare = ret.generarPagare !== false; }
 
   const personasOpts = () => `<option value="">Elige la persona…</option>` + S.listar('personas').sort((x, y) => x.nombre.localeCompare(y.nombre)).map(x => `<option value="${x.id}" ${x.id === p.personaId ? 'selected' : ''}>${esc(x.nombre)}</option>`).join('');
   const prestOpts = () => (prestamistas().length ? '' : `<option value="">${esc(a.prestamistaNombre || 'Yo')}</option>`) + prestamistas().map(x => `<option value="${x.id}" ${x.id === p.prestamistaId ? 'selected' : ''}>${esc(x.nombre)}</option>`).join('');
@@ -197,7 +201,7 @@ export function formPrestamo(id) {
     if (per && p.cuentaDeudor.numero && JSON.stringify(per.cuentaBanco || {}) !== JSON.stringify(p.cuentaDeudor)) S.guardar('personas', { ...per, cuentaBanco: { ...p.cuentaDeudor } });
     toast(existente ? 'Préstamo actualizado' : 'Préstamo guardado');
     location.hash = '#/prestamo/' + g.id;
-    if (generarPagare) setTimeout(() => { if (existente && pagareDe(g)?.estado !== 'firmado') { const r = pagareDe(g); if (r) S.borrar('pagares', r.id); } if (!pagareDe(g) || pagareDe(g).estado !== 'firmado') crearPagare(g); abrirPagare(g, { recienCreado: true }); }, 80);
+    if (generarPagare) setTimeout(() => { const des = pagareDe(g)?.datos?.desglose === true; if (existente && pagareDe(g)?.estado !== 'firmado') { const r = pagareDe(g); if (r) S.borrar('pagares', r.id); } if (!pagareDe(g) || pagareDe(g).estado !== 'firmado') crearPagare(g, { desglose: des }); abrirPagare(g, { recienCreado: true }); }, 80);
   };
   actualizar();
 }

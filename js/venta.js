@@ -1,6 +1,7 @@
 // Venta directa: productos del inventario (o nuevos), descuento, de contado o a cuotas con interés opcional.
 import * as C from './calc.js';
 import * as S from './store.js';
+import * as Cont from './continuidad.js';
 import * as I from './inventario.js';
 import { icon } from './ui.js';
 import { inventario } from './pdf.js';
@@ -42,6 +43,9 @@ export function formVenta(id) {
   const movsOtros = existente ? abonosDe(id).filter(m => m.tipo !== 'inicial') : [];
   const tieneMov = movsOtros.length > 0;
   let primeraTocada = !!existente;
+  // iPad: retomar el formulario si la app se cerró a medio llenar
+  const ret = Cont.borrador('venta:' + (id || 'nueva'), () => ({ p, primeraTocada }), { el: () => document.getElementById('fv') });
+  if (ret?.p) { Object.assign(p, ret.p); primeraTocada = !!ret.primeraTocada; }
 
   const personasOpts = () => `<option value="">Elige el cliente…</option>` + S.listar('personas').sort((x, y) => x.nombre.localeCompare(y.nombre)).map(x => `<option value="${x.id}" ${x.id === p.personaId ? 'selected' : ''}>${esc(x.nombre)}</option>`).join('');
   const prestOpts = () => (prestamistas().length ? '' : `<option value="">${esc(a.prestamistaNombre || 'Yo')}</option>`) + prestamistas().map(x => `<option value="${x.id}" ${x.id === p.prestamistaId ? 'selected' : ''}>${esc(x.nombre)}</option>`).join('');

@@ -1,5 +1,6 @@
 // Pantalla de kits (administradora y socia): armar kits con artículos del inventario y un precio propio.
 import * as S from './store.js';
+import * as Cont from './continuidad.js';
 import * as I from './inventario.js';
 import * as K from './kits.js';
 import { icon } from './ui.js';
@@ -46,6 +47,7 @@ export function vistaKits() {
 }
 
 /** Formulario de un kit: nombre, foto, artículos con cantidad (y talla) y precio. */
+Cont.registrarAbridor('kit', (ref, est) => editarKit(est?.k || S.obtener('kits', ref) || {}));
 export function editarKit(kit, despues) {
   const k = { nombre: '', precio: '', componentes: [], fotoId: null, ocultoCatalogo: false, ...kit, componentes: [...(kit.componentes || [])].map(c => ({ ...c })) };
   const info = infoInventario();
@@ -65,6 +67,7 @@ export function editarKit(kit, despues) {
     <p class="hint" id="kResumen"></p>
     <label class="check"><input type="checkbox" id="kOculto" ${k.ocultoCatalogo ? 'checked' : ''}> Ocultar del catálogo de vendedores</label>
     <div class="acciones"><button class="btn pri">${icon('check')}Guardar kit</button>${k.id ? `<button type="button" class="btn ghost peligro" id="kDel">${icon('borrar')}Eliminar</button>` : ''}<button type="button" class="btn ghost" data-cerrar>Cancelar</button></div></form>`, (box, cerrar) => {
+    Cont.borrador('kit:' + (k.id || 'nuevo'), () => ({ k }), { el: q('#fkit', box), modal: true, tipo: 'kit', ref: k.id || null, campos: true });
     pintarMinis(box);
     const resumen = () => {
       const su = K.sumasKit(k), pr = num(q('#kPrecio', box).value), d = K.disponibleKit(k, info);

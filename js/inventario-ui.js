@@ -1,5 +1,6 @@
 // Pantallas del inventario de mercancía.
 import * as S from './store.js';
+import * as Cont from './continuidad.js';
 import * as I from './inventario.js';
 export { agregarFilasFEFO } from './inventario.js';
 const { agregarFilasFEFO } = I;
@@ -130,6 +131,8 @@ function dialogoExcel() {
 }
 
 /** Ficha de producto: foto, datos, precios y lotes. */
+// iPad: si la app se cerró con este formulario abierto, se vuelve a abrir con lo que se había escrito
+Cont.registrarAbridor('producto', (ref, est) => editarProducto(est?.p || (ref ? S.obtener('productos', ref) : null)));
 export function editarProducto(prod, despues) {
   const p = prod?.id ? structuredClone(prod) : { nombre: '', referencia: '', codigoBarras: '', categoria: '', costo: '', precio: '', lotes: [], condicion: 'nuevo', propietarioId: '', modalidad: 'propio', comisionPct: aj().comisionDefecto ?? 30, costoMoneda: 'COP', ...(prod || {}) };
   p.condicion = p.condicion || 'nuevo'; p.modalidad = p.modalidad || 'propio'; p.costoMoneda = p.costoMoneda || 'COP';
@@ -166,6 +169,7 @@ export function editarProducto(prod, despues) {
     <button type="button" class="btn sm" id="addLote">${icon('mas')}Agregar lote / entrada</button>
     ${info?.lotes.some(l => l.personas.length) ? `<h3 style="margin:16px 0 4px">Dónde está</h3><ul class="muted">${info.lotes.flatMap(l => l.personas.map(x => `<li>${x.cantidad} und. con ${esc(persona(x.personaId).nombre)} (${esc(x.codigo)})${l.lote ? ', lote ' + esc(l.lote) : ''}</li>`)).join('')}</ul>` : ''}
     <div class="acciones"><button class="btn pri">${icon('check')}Guardar producto</button>${p.id ? `<button type="button" class="btn dan" id="prDel">${icon('borrar')}Eliminar</button>` : ''}<button type="button" class="btn ghost" data-cerrar>Cancelar</button></div></form>`, (box, cerrar) => {
+    Cont.borrador('producto:' + (p.id || 'nuevo'), () => ({ p }), { el: q('#fprod', box), modal: true, tipo: 'producto', ref: p.id || null, campos: true });
     const f = q('#fprod', box);
     pintarMinis(box);
     const pintarLotes = () => {

@@ -1,5 +1,6 @@
 // Ventanas para crear o editar personas, cuentas propias y quienes prestan.
 import * as S from './store.js';
+import * as Cont from './continuidad.js';
 import { icon } from './ui.js';
 import { esc, q, modal, toast, render } from './comun.js';
 
@@ -7,6 +8,7 @@ const TIPOS_DOC = ['C.C.', 'C.E.', 'NIT', 'Pasaporte', 'T.I.', 'PPT'];
 const BANCOS = ['Bancolombia', 'Banco de Bogotá', 'Davivienda', 'BBVA', 'Banco de Occidente', 'Banco Popular', 'Banco AV Villas', 'Banco Caja Social', 'Scotiabank Colpatria', 'Itaú', 'Banco Agrario', 'Banco Falabella', 'Nu Colombia', 'Lulo Bank', 'Nequi', 'Daviplata'];
 const limpiar = d => { Object.keys(d).forEach(k => (d[k] = String(d[k]).trim())); return d; };
 
+Cont.registrarAbridor('persona', ref => editarPersona(ref ? S.obtener('personas', ref) || null : null));
 export function editarPersona(per, despues) {
   const cb = per?.cuentaBanco || {};
   modal(`<h2>${per ? 'Editar persona' : 'Nueva persona'}</h2><form id="fper">
@@ -20,6 +22,7 @@ export function editarPersona(per, despues) {
     <datalist id="bancosP">${BANCOS.map(b => `<option value="${b}">`).join('')}</datalist>
     <label for="pNot">Notas</label><textarea id="pNot" name="notas">${esc(per?.notas || '')}</textarea>
     <div class="acciones"><button class="btn pri">${icon('check')}Guardar persona</button><button type="button" class="btn ghost" data-cerrar>Cancelar</button></div></form>`, (box, cerrar) => {
+    Cont.borrador('persona:' + (per?.id || 'nueva'), null, { el: q('#fper', box), modal: true, tipo: 'persona', ref: per?.id || null, campos: true });
     q('#fper', box).onsubmit = ev => {
       ev.preventDefault();
       const d = limpiar(Object.fromEntries(new FormData(ev.target)));

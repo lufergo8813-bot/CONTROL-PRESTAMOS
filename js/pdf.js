@@ -1,6 +1,6 @@
 // Generación de PDF profesional (jsPDF + AutoTable, cargados bajo demanda y guardados en caché por el service worker).
 import * as C from './calc.js';
-import { textoPagare } from './legal.js';
+import { textoPagare, conDesglose } from './legal.js';
 
 const LIBS = [
   'https://cdn.jsdelivr.net/npm/jspdf@2.5.1/dist/jspdf.umd.min.js',
@@ -110,7 +110,7 @@ export async function generarPDF(tipo, ctx) {
   const esCons = p.clase === 'consignacion', esVta = p.clase === 'venta';
   const L = lienzo(aj), { doc, W, M } = L;
 
-  L.encabezado(tipo === 'condiciones' ? (esCons ? 'CONDICIONES DE LA CONSIGNACIÓN' : esVta ? 'CONDICIONES DE LA VENTA' : 'CONDICIONES DEL PRÉSTAMO') : 'ESTADO DE CUENTA',
+  L.encabezado(tipo === 'plan' ? 'PLAN DE PAGOS DETALLADO' : tipo === 'condiciones' ? (esCons ? 'CONDICIONES DE LA CONSIGNACIÓN' : esVta ? 'CONDICIONES DE LA VENTA' : 'CONDICIONES DEL PRÉSTAMO') : 'ESTADO DE CUENTA',
     [`Referencia: ${p.codigo || p.id.slice(0, 8)}`, `Emitido: ${F(C.hoyISO())}${tipo === 'estado' ? `   ·   Corte: ${F(corte)}` : ''}`],
     [acreedor.nombre || 'Prestamista', acreedor.documento && `Doc.: ${acreedor.documento}`, acreedor.telefono, acreedor.email || aj.replyTo]);
 
@@ -244,8 +244,11 @@ export async function generarPagarePDF(d, { firma = null, ajustes: aj = {} } = {
   t.clausulas.forEach((c, i) => L.parrafo(`${['PRIMERA', 'SEGUNDA', 'TERCERA', 'CUARTA', 'QUINTA', 'SEXTA', 'SÉPTIMA', 'OCTAVA', 'NOVENA', 'DÉCIMA', 'UNDÉCIMA', 'DUODÉCIMA'][i] || i + 1}. ${c.t.toUpperCase()}: ${c.x}`, { size: 9, alto: 4.3 }));
   if (d.cuotas.length) {
     L.seccion('Plan de pagos (hace parte integral de este pagaré)');
-    L.tabla({ head: [['N°', 'Fecha', 'Capital', 'Interés', 'Admón.', 'Total cuota']], body: d.cuotas.map(c => [c.n, F(c.fecha), fmt(c.capital), fmt(c.interes), fmt(c.admin), fmt(c.total)]),
+    if (conDesglose(d)) L.tabla({ head: [['N°', 'Fecha', 'Capital', 'Interés', 'Admón.', 'Total cuota']], body: d.cuotas.map(c => [c.n, F(c.fecha), fmt(c.capital), fmt(c.interes), fmt(c.admin), fmt(c.total)]),
       columnStyles: { 0: { halign: 'center' }, 1: { halign: 'center' }, 2: { halign: 'right' }, 3: { halign: 'right' }, 4: { halign: 'right' }, 5: { halign: 'right', fontStyle: 'bold' } } });
+    else L.tabla({ head: [['N°', 'Fecha', 'Valor de la cuota']], body: d.cuotas.map(c => [c.n, F(c.fecha), fmt(c.total)]),
+      foot: [['', 'TOTAL', fmt(d.cuotas.reduce((s, c) => s + Number(c.total || 0), 0))]],
+      columnStyles: { 0: { halign: 'center' }, 1: { halign: 'center' }, 2: { halign: 'right', fontStyle: 'bold' } }, showFoot: 'lastPage' });
   }
   if (d.productos?.length) {
     L.seccion('Mercancía entregada en consignación');
@@ -338,7 +341,7 @@ export async function generarInformeVentasPDF({ inf, periodo, ajustes: aj }) {
 
 export function nombreArchivo(tipo, prestamo, persona) {
   const n = (persona?.nombre || 'deudor').normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/[^\w]+/g, '_').replace(/^_|_$/g, '');
-  const pref = { condiciones: 'Condiciones', estado: 'Estado_cuenta', pagare: 'Pagare', pagare_firmado: 'Pagare_firmado' }[tipo] || tipo;
+  const pref = { plan: 'Plan_de_pagos', condiciones: 'Condiciones', estado: 'Estado_cuenta', pagare: 'Pagare', pagare_firmado: 'Pagare_firmado' }[tipo] || tipo;
   return `${pref}_${prestamo?.codigo || prestamo?.id?.slice(0, 8) || ''}_${n}_${C.hoyISO()}.pdf`;
 }
 export const pdfBase64 = doc => doc.output('datauristring').split(',')[1];

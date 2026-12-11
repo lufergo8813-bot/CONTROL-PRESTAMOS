@@ -25,7 +25,7 @@ ${nota ? `<p style="margin:18px 0 0;font-size:13px;color:#5b6575">${esc(nota)}</
 const texto = (titulo, filas, extra = '') => `${titulo}\n\n` + filas.map(([k, v]) => `${k}: ${v}`).join('\n') + (extra ? '\n\n' + extra : '');
 const nombreCorto = per => (per?.nombre || '').split(' ')[0];
 
-/** Correo para estado de cuenta, condiciones o pagaré (con PDF adjunto). */
+/** Correo para estado de cuenta, condiciones, plan de pagos detallado o pagaré (con PDF adjunto). */
 export function cuerpoCorreo(tipo, { prestamo: p, persona, abonos, ajustes: aj, mensaje, enlaceFirma }) {
   const $ = formateador(aj), F = d => fechaLarga(d, aj);
   const est = C.estadoCuenta(p, abonos, C.hoyISO(), Number(aj.decimales || 0));
@@ -43,12 +43,12 @@ export function cuerpoCorreo(tipo, { prestamo: p, persona, abonos, ajustes: aj, 
     intro = enlaceFirma ? 'Le enviamos el pagaré correspondiente a la operación acordada. Revíselo y fírmelo electrónicamente con el botón; también lo adjuntamos en PDF para su lectura.' : 'Adjuntamos el pagaré correspondiente a la operación acordada.';
     if (enlaceFirma) { boton = { texto: 'Revisar y firmar el pagaré', url: enlaceFirma }; nota = 'El enlace es personal: no lo reenvíe. Si no reconoce esta operación, responda a este correo.'; }
   } else {
-    titulo = esCons ? 'Condiciones de la consignación' : esVta ? 'Condiciones de su compra' : 'Condiciones de su préstamo';
+    titulo = tipo === 'plan' ? 'Plan de pagos detallado' : esCons ? 'Condiciones de la consignación' : esVta ? 'Condiciones de su compra' : 'Condiciones de su préstamo';
     filas = [...(esVta ? [['Valor de la compra', $(p.total)], ['Pagado al comprar', $(p.cuotaInicial || 0)]] : []), [esCons ? 'Valor de la mercancía' : esVta ? 'Saldo a cuotas' : 'Monto prestado', $(p.monto)], ['Fecha', F(p.fecha)],
       ['Interés', C.tasaMensual(p.interes) ? `${p.interes.tasa}% ${C.TIPOS_TASA[p.interes.tipo].toLowerCase()}` : 'Sin interés'],
       ['Forma de pago', esCons ? 'Pago de lo vendido' : esVta ? (p.plan?.tipo === 'pago_unico' ? 'De contado' : 'A cuotas') : C.TIPOS_PLAN[p.plan?.tipo || 'libre']], ...(est.cronograma.cuotaBase ? [['Cuota', $(est.cronograma.cuotaBase)]] : []),
       ...(est.cronograma.filas.length ? [['Total a pagar según plan', $(est.cronograma.totales.cuota)]] : []), ['Fecha límite', p.fechaLimite ? F(p.fechaLimite) : 'No definida']];
-    intro = 'Le compartimos las condiciones acordadas. El detalle, con el plan de pagos y la forma de cálculo, está en el PDF adjunto.';
+    intro = tipo === 'plan' ? 'Le compartimos el plan de pagos con el detalle de cada cuota (capital, intereses y administración). Lo encuentra en el PDF adjunto.' : 'Le compartimos las condiciones acordadas. El detalle, con el plan de pagos y la forma de cálculo, está en el PDF adjunto.';
     if (p.mora?.activa !== false) nota = 'Importante: si un pago no se realiza en la fecha acordada, desde el día siguiente el capital vencido causa intereses de mora a la tasa máxima legal permitida. ' + nota;
   }
   return { asunto: `${titulo} · Ref. ${p.codigo || ''}${aj.prestamistaNombre ? ' · ' + aj.prestamistaNombre : ''}`, text: texto(titulo, filas, enlaceFirma ? 'Firmar: ' + enlaceFirma : ''),

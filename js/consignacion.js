@@ -1,6 +1,7 @@
 // Mercancía en consignación: el deudor paga lo que vende y devuelve lo que no vende.
 import * as C from './calc.js';
 import * as S from './store.js';
+import * as Cont from './continuidad.js';
 import { icon } from './ui.js';
 import { inventario } from './pdf.js';
 import { $app, esc, q, qa, aj, dec, money, F, num, toast, modal, opciones, abonosDe, siguienteCodigo, prestamistas, render, avisoUsuraHTML, enlazarUsura, persona, etiquetaCuenta } from './comun.js';
@@ -36,6 +37,9 @@ export function formConsignacion(id) {
       if (errores.length) setTimeout(() => toast(errores.join('. ') + '. Ajusta la cantidad.', true), 300);
     }
   }
+  // iPad: retomar el formulario si la app se cerró a medio llenar
+  const ret = Cont.borrador('consignacion:' + (id || 'nueva'), () => ({ p, pedidoId }), { el: () => document.getElementById('fc2') });
+  if (ret?.p) { Object.assign(p, ret.p); pedidoId = ret.pedidoId || pedidoId; }
   const tieneMov = existente && abonosDe(id).length;
   const personasOpts = () => `<option value="">Elige la persona…</option>` + S.listar('personas').sort((x, y) => x.nombre.localeCompare(y.nombre)).map(x => `<option value="${x.id}" ${x.id === p.personaId ? 'selected' : ''}>${esc(x.nombre)}</option>`).join('');
   const prestOpts = () => (prestamistas().length ? '' : `<option value="">${esc(a.prestamistaNombre || 'Yo')}</option>`) + prestamistas().map(x => `<option value="${x.id}" ${x.id === p.prestamistaId ? 'selected' : ''}>${esc(x.nombre)}</option>`).join('');
@@ -163,7 +167,7 @@ export function formConsignacion(id) {
     if (pedidoId) { const r = S.obtener('reportes', pedidoId); if (r && r.estado === 'pendiente') S.guardar('reportes', { ...r, estado: 'confirmado', consignacionId: g.id, revisadoEn: new Date().toISOString() }); }
     toast(existente ? 'Consignación actualizada' : 'Consignación guardada');
     location.hash = '#/prestamo/' + g.id;
-    if (p.conPagare && (!pagareDe(g) || pagareDe(g).estado !== 'firmado')) setTimeout(() => { const r = pagareDe(g); if (r) S.borrar('pagares', r.id); crearPagare(g); abrirPagare(g, { recienCreado: true }); }, 80);
+    if (p.conPagare && (!pagareDe(g) || pagareDe(g).estado !== 'firmado')) setTimeout(() => { const r = pagareDe(g); if (r) S.borrar('pagares', r.id); crearPagare(g, { desglose: r?.datos?.desglose === true }); abrirPagare(g, { recienCreado: true }); }, 80);
   };
   actualizar();
 }

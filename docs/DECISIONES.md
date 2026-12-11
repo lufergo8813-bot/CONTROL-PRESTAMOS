@@ -66,6 +66,11 @@
 | Códigos | `PR-AAAA-NNNN` préstamos, `CO-AAAA-NNNN` consignaciones | — |
 | Correo remitente | Gmail dedicada (~100 correos/día) | Dominio propio con Brevo/Resend |
 
+## Versión 2.15
+- Pagaré: campo `datos.desglose` (false = solo total de la cuota). Los pagarés sin el campo (anteriores) se leen como detallados para no alterar lo firmado; la huella SHA-256 incluye el campo porque se fija antes de firmar. Solo se cambia en estado *sin firmar* (el enlace enviado guarda una copia en el servicio).
+- Plan detallado = `generarPDF('plan')`, sin firmas; el correo usa `cuerpoCorreo('plan')`.
+- Continuidad (`js/continuidad.js`): localStorage `prestamos_continuidad_v1` con ruta, scroll, estado del catálogo y borradores; se guarda en visibilitychange/pagehide/hashchange/scroll. Solo se retoma si la app arranca sin ruta (o con la misma), el rol es el mismo y han pasado menos de 12 h. Formularios de pantalla guardan su estado `p`; los de ventana guardan estado + valores de campos y se reabren con `registrarAbridor`.
+
 ## Mejoras posibles
 - Firma digital certificada (proveedor autorizado por ONAC) para fuerza ejecutiva plena.
 - Recordatorio por WhatsApp (enlace prellenado).
