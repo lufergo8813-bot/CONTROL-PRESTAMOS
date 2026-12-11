@@ -5,10 +5,10 @@ import { generarPagarePDF, pdfBase64, nombreArchivo } from './pdf.js';
 import { cuerpoCorreo, servicio, enviarCorreo, plantilla } from './email.js';
 import { panelFirma } from './firma.js';
 import { icon } from './ui.js';
-import { esc, q, qa, aj, modal, toast, conBoton, persona, acreedorDe, abonosDe, urlApp, F, render } from './comun.js';
+import { esc, q, qa, aj, modal, toast, conBoton, confirmar, persona, acreedorDe, abonosDe, urlApp, F, render } from './comun.js';
 
-export const pagareDe = p => S.listar('pagares').filter(x => x.refId === p.id).sort((a, b) => String(b.creado).localeCompare(String(a.creado)))[0] || null;
-const ESTADO = { sin_firmar: ['Sin firmar', 'gris'], enviado: ['Enviado para firma', 'warn'], firmado: ['Firmado', 'ok'] };
+export const pagareDe = p => S.listar('pagares').filter(x => x.refId === p.id && x.estado !== 'anulado').sort((a, b) => String(b.creado).localeCompare(String(a.creado)))[0] || null;
+const ESTADO = { sin_firmar: ['Sin firmar', 'gris'], enviado: ['Enviado para firma', 'warn'], firmado: ['Firmado', 'ok'], anulado: ['Reemplazado', 'gris'] };
 export const chipPagare = r => r ? `<span class="chip ${ESTADO[r.estado][1]}">Pagaré: ${ESTADO[r.estado][0]}</span>` : '<span class="chip gris">Sin pagaré</span>';
 
 export function crearPagare(p) {
@@ -46,8 +46,8 @@ export function abrirPagare(p, { recienCreado = false } = {}) {
       <button class="opcion" data-op="copia"><span class="ic t-cielo">${icon('correo')}</span><span><b>Enviar copia firmada por correo</b><small>Al deudor${aj().correoInformes ? ' y a ti' : ''}.</small></span></button>
       <button class="opcion" data-op="imprimir"><span class="ic t-lav">${icon('pdf')}</span><span><b>Versión para firma manuscrita</b><small>Recomendado tenerla también firmada a mano con huella.</small></span></button>`}
       <button class="opcion" data-op="ver"><span class="ic t-mant">${icon('lista')}</span><span><b>Leer el pagaré</b><small>Revisa el texto completo.</small></span></button>
+      <button class="opcion" data-op="regen"><span class="ic t-durazno">${icon('editar')}</span><span><b>${firmado ? 'Reemplazar por un pagaré nuevo' : 'Volver a generar con los datos actuales'}</b><small>${firmado ? 'Si cambiaron el acreedor o las condiciones. El nuevo debe firmarse otra vez; el anterior queda como reemplazado.' : 'Úsalo si cambiaste quién presta, tus datos, los del deudor o las condiciones.'}</small></span></button>
     </div>
-    ${!firmado ? `<p class="hint">Si cambiaste las condiciones del préstamo después de crear el pagaré, <a href="#" id="regen">genera uno nuevo</a>.</p>` : ''}
     <div class="acciones"><button class="btn ghost" data-cerrar>Cerrar</button></div>`, (box, cerrar) => {
     qa('[data-op]', box).forEach(b => (b.onclick = () => {
       const op = b.dataset.op;
@@ -58,7 +58,13 @@ export function abrirPagare(p, { recienCreado = false } = {}) {
       if (op === 'copia') conBoton(b, () => enviarCopiaFirmada(p, rec));
       if (op === 'ver') modal(`<div class="pagare-caja">${pagareHTML(rec.datos, esc)}</div><div class="acciones"><button class="btn" id="volver">Volver</button></div>`, bx => (q('#volver', bx).onclick = () => abrirPagare(p)), { ancho: true });
     }));
-    q('#regen', box)?.addEventListener('click', e => { e.preventDefault(); S.borrar('pagares', rec.id); crearPagare(p); toast('Pagaré actualizado con las condiciones actuales'); abrirPagare(p); });
+    q('[data-op="regen"]', box).onclick = async () => {
+      if (firmado) {
+        if (!await confirmar('El pagaré firmado quedará marcado como reemplazado (se conserva en el historial) y se creará uno nuevo con los datos actuales, que el deudor debe firmar otra vez. Recomendación: cuando tengas el nuevo firmado, devuélvele o destruye el original anterior.', 'Reemplazar')) return abrirPagare(p);
+        S.guardar('pagares', { ...rec, estado: 'anulado', anuladoEn: new Date().toISOString() });
+      } else S.borrar('pagares', rec.id);
+      crearPagare(p); toast('Pagaré generado de nuevo con los datos actuales'); abrirPagare(p);
+    };
   });
 }
 

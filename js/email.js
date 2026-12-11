@@ -29,11 +29,11 @@ const nombreCorto = per => (per?.nombre || '').split(' ')[0];
 export function cuerpoCorreo(tipo, { prestamo: p, persona, abonos, ajustes: aj, mensaje, enlaceFirma }) {
   const $ = formateador(aj), F = d => fechaLarga(d, aj);
   const est = C.estadoCuenta(p, abonos, C.hoyISO(), Number(aj.decimales || 0));
-  const esCons = p.clase === 'consignacion';
+  const esCons = p.clase === 'consignacion', esVta = p.clase === 'venta';
   let titulo, filas, intro, nota = 'Si tiene alguna inquietud sobre estos valores, responda a este correo.', boton = null;
   if (tipo === 'estado') {
     titulo = 'Estado de cuenta';
-    filas = [[esCons ? 'Valor de la mercancía' : 'Monto prestado', $(p.monto)], ['Total pagado', $(est.pagado)], ...(est.devuelto ? [['Mercancía devuelta', $(est.devuelto)]] : []), ['Capital pendiente', $(est.capital)],
+    filas = [[esCons ? 'Valor de la mercancía' : esVta ? 'Saldo financiado de la compra' : 'Monto prestado', $(p.monto)], ['Total pagado', $(est.pagado)], ...(est.devuelto ? [['Mercancía devuelta', $(est.devuelto)]] : []), ['Capital pendiente', $(est.capital)],
       ['Intereses pendientes', $(est.interesPendiente + est.adminPendiente)], ...(est.moraPendiente ? [['Intereses de mora', $(est.moraPendiente)]] : []),
       ...(est.atraso ? [['Valor vencido', $(est.atraso)]] : []), ...(est.proxima ? [['Próxima cuota', `${F(est.proxima.fecha)} · ${$(est.proxima.pendiente)}`]] : []), ['Total para saldar hoy', $(est.totalParaSaldar)]];
     intro = `Le compartimos el estado de cuenta con corte al ${F(C.hoyISO())}. El detalle completo está en el PDF adjunto.`;
@@ -43,10 +43,10 @@ export function cuerpoCorreo(tipo, { prestamo: p, persona, abonos, ajustes: aj, 
     intro = enlaceFirma ? 'Le enviamos el pagaré correspondiente a la operación acordada. Revíselo y fírmelo electrónicamente con el botón; también lo adjuntamos en PDF para su lectura.' : 'Adjuntamos el pagaré correspondiente a la operación acordada.';
     if (enlaceFirma) { boton = { texto: 'Revisar y firmar el pagaré', url: enlaceFirma }; nota = 'El enlace es personal: no lo reenvíe. Si no reconoce esta operación, responda a este correo.'; }
   } else {
-    titulo = esCons ? 'Condiciones de la consignación' : 'Condiciones de su préstamo';
-    filas = [[esCons ? 'Valor de la mercancía' : 'Monto prestado', $(p.monto)], ['Fecha', F(p.fecha)],
+    titulo = esCons ? 'Condiciones de la consignación' : esVta ? 'Condiciones de su compra' : 'Condiciones de su préstamo';
+    filas = [...(esVta ? [['Valor de la compra', $(p.total)], ['Pagado al comprar', $(p.cuotaInicial || 0)]] : []), [esCons ? 'Valor de la mercancía' : esVta ? 'Saldo a cuotas' : 'Monto prestado', $(p.monto)], ['Fecha', F(p.fecha)],
       ['Interés', C.tasaMensual(p.interes) ? `${p.interes.tasa}% ${C.TIPOS_TASA[p.interes.tipo].toLowerCase()}` : 'Sin interés'],
-      ['Forma de pago', esCons ? 'Pago de lo vendido' : C.TIPOS_PLAN[p.plan?.tipo || 'libre']], ...(est.cronograma.cuotaBase ? [['Cuota', $(est.cronograma.cuotaBase)]] : []),
+      ['Forma de pago', esCons ? 'Pago de lo vendido' : esVta ? (p.plan?.tipo === 'pago_unico' ? 'De contado' : 'A cuotas') : C.TIPOS_PLAN[p.plan?.tipo || 'libre']], ...(est.cronograma.cuotaBase ? [['Cuota', $(est.cronograma.cuotaBase)]] : []),
       ...(est.cronograma.filas.length ? [['Total a pagar según plan', $(est.cronograma.totales.cuota)]] : []), ['Fecha límite', p.fechaLimite ? F(p.fechaLimite) : 'No definida']];
     intro = 'Le compartimos las condiciones acordadas. El detalle, con el plan de pagos y la forma de cálculo, está en el PDF adjunto.';
     if (p.mora?.activa !== false) nota = 'Importante: si un pago no se realiza en la fecha acordada, desde el día siguiente el capital vencido causa intereses de mora a la tasa máxima legal permitida. ' + nota;
@@ -61,7 +61,7 @@ export function correoRecordatorio({ prestamo: p, persona, fecha, valor, n, tota
   const esCons = p.clase === 'consignacion';
   const titulo = esCons ? 'Recordatorio de liquidación de mercancía' : 'Recordatorio de pago';
   const filas = [['Fecha', F(fecha)], ...(n ? [['Cuota', total ? `${n} de ${total}` : String(n)]] : []), [esCons ? 'Saldo por liquidar' : 'Valor a pagar', $(valor)]];
-  const parrafos = [esCons ? `Le recordamos que tiene pendiente la liquidación de la mercancía en consignación (Ref. ${p.codigo}).` : `Le recordamos que se acerca la fecha de pago de su cuota (Ref. ${p.codigo}).`];
+  const parrafos = [esCons ? `Le recordamos que tiene pendiente la liquidación de la mercancía en consignación (Ref. ${p.codigo}).` : p.clase === 'venta' ? `Le recordamos que se acerca la fecha de pago de la cuota de su compra (Ref. ${p.codigo}).` : `Le recordamos que se acerca la fecha de pago de su cuota (Ref. ${p.codigo}).`];
   if (mensajeExtra) parrafos.push(mensajeExtra);
   const nota = p.mora?.activa !== false ? 'Si el pago no se realiza en la fecha indicada, se causarán intereses de mora a la tasa máxima legal permitida. Si ya pagó, ignore este mensaje.' : 'Si ya pagó, ignore este mensaje.';
   return { asunto: `${titulo} · ${F(fecha)} · Ref. ${p.codigo}`, text: texto(titulo, filas, nota), html: plantilla({ titulo, ref: p.codigo, saludo: `Hola ${nombreCorto(persona)},`, parrafos, filas, destacarUltima: true, nota, aj }) };
@@ -76,7 +76,7 @@ export async function servicio(accion, datos, aj) {
   if (!j.ok) throw new Error(j.error || 'El servicio respondió con un error');
   return j;
 }
-export function enviarCorreo({ to, cc, asunto, html, text, pdfBase64, filename, ref }, aj) {
-  return servicio('enviar', { to, cc, bcc: aj.copiaOculta, replyTo: aj.replyTo, fromName: aj.remitenteNombre, subject: asunto, html, text, pdfBase64, filename, ref }, aj);
+export function enviarCorreo({ to, cc, asunto, html, text, pdfBase64, filename, ref, adjunto }, aj) {
+  return servicio('enviar', { to, cc, bcc: aj.copiaOculta, replyTo: aj.replyTo, fromName: aj.remitenteNombre, subject: asunto, html, text, pdfBase64, filename, ref, adjunto }, aj);
 }
 export async function probarServicio(aj) { return (await fetch(aj.mailerUrl)).json(); }

@@ -38,20 +38,22 @@ export function articuloKitV(k, lib) {
 }
 
 /** Editor de un kit del vendedor. arts: artículos que puede usar (los suyos y los del catálogo general). */
-export function editarKitV(kit, { arts, doc, guardar, despues }) {
+export function editarKitV(kit, { arts, doc, guardar, despues, precioInicial = null, desdeCatalogo = null }) {
   const base = new Map();
   for (const a of arts) if (!a.esKit && !a.esKitVend && !base.has(a.productoId || 'n:' + a.nombre.toLowerCase())) base.set(a.productoId || 'n:' + a.nombre.toLowerCase(), a);
   const k = { id: kit?.id || uidK(), nombre: kit?.nombre || '', items: (kit?.items || []).map(x => ({ ...x })) };
   let buscar = '';
-  const precioActual = Number(doc?.precios?.[claveKitV(k)] || 0);
-  modal(`<h2>${kit ? 'Mi kit' : 'Nuevo kit'}</h2><form id="fkv" novalidate>
+  const existe = !!kit?.id && (doc?.kits || []).some(x => x.id === kit.id);
+  const precioActual = Number(precioInicial ?? doc?.precios?.[claveKitV(k)] ?? 0) || 0;
+  modal(`<h2>${existe ? 'Mi kit' : 'Nuevo kit'}</h2><form id="fkv" novalidate>
     <label for="kvNom">Nombre del kit</label><input id="kvNom" value="${esc(k.nombre)}" placeholder="Ej.: Combo cumpleaños">
     <h3 style="margin:16px 0 6px">Artículos</h3><div id="kvItems" class="lista" style="box-shadow:none;padding:0"></div>
-    <div class="buscar" style="margin-top:10px">${icon('buscar')}<input id="kvBus" type="search" placeholder="Buscar en lo que tienes y en el catálogo"></div>
+    ${desdeCatalogo ? `<button type="button" class="btn" id="kvCat" style="margin-top:10px">${icon('caja')}Agregar desde el catálogo</button>` : ''}
+    <div class="buscar" style="margin-top:10px">${icon('buscar')}<input id="kvBus" type="search" placeholder="O busca por artículo o categoría"></div>
     <div id="kvRes" class="lista sel-lista" style="box-shadow:none;padding:0;margin-top:6px;max-height:220px;overflow:auto"></div>
     <label for="kvPrecio" style="margin-top:12px">Tu precio al cliente</label><input id="kvPrecio" type="number" inputmode="decimal" min="0" step="any" value="${esc(precioActual || '')}">
     <p class="hint" id="kvRes2"></p>
-    <div class="acciones"><button class="btn pri">${icon('check')}Guardar kit</button>${kit ? `<button type="button" class="btn ghost peligro" id="kvDel">${icon('borrar')}Eliminar</button>` : ''}<button type="button" class="btn ghost" data-cerrar>Cancelar</button></div></form>`, (box, cerrar) => {
+    <div class="acciones"><button class="btn pri">${icon('check')}Guardar kit</button>${existe ? `<button type="button" class="btn ghost peligro" id="kvDel">${icon('borrar')}Eliminar</button>` : ''}<button type="button" class="btn ghost" data-cerrar>Cancelar</button></div></form>`, (box, cerrar) => {
     const cuesta = () => k.items.reduce((s, it) => s + Number(it.precioBase || 0) * Number(it.cantidad || 1), 0);
     const resumen = () => { const c = cuesta(), pr = num(q('#kvPrecio', box).value); q('#kvRes2', box).textContent = k.items.length ? `Te cuesta ${money(c)}.${pr ? ` Ganas ${money(pr - c)} por kit.` : ''}` : 'Agrega al menos dos artículos.'; };
     const pintarItems = () => {
@@ -66,8 +68,8 @@ export function editarKitV(kit, { arts, doc, guardar, despues }) {
     };
     const pintarRes = () => {
       const t = buscar.trim().toLowerCase();
-      const res = t ? [...base.entries()].filter(([c, a]) => !k.items.some(it => it.clave === c) && a.nombre.toLowerCase().includes(t)).slice(0, 30) : [];
-      q('#kvRes', box).innerHTML = res.map(([c, a]) => `<button type="button" class="fila" data-kva="${esc(c)}"><div class="cuerpo"><div class="t1">${esc(a.nombre)}</div><div class="t2">${money(a.precio)}${a.total != null ? ` · tienes ${a.total}` : ' · del catálogo general'}</div></div><span class="chip t-lav">${icon('mas')}Agregar</span></button>`).join('') || (t ? '<p class="muted">Sin resultados.</p>' : '');
+      const res = t ? [...base.entries()].filter(([c, a]) => !k.items.some(it => it.clave === c) && (a.nombre.toLowerCase().includes(t) || String(a.categoria || '').toLowerCase().includes(t))).slice(0, 30) : [];
+      q('#kvRes', box).innerHTML = res.map(([c, a]) => `<button type="button" class="fila" data-kva="${esc(c)}"><div class="cuerpo"><div class="t1">${esc(a.nombre)}</div><div class="t2">${money(a.precio)}${a.categoria ? ` · ${esc(a.categoria)}` : ''}${a.total != null ? ` · tienes ${a.total}` : ' · del catálogo general'}</div></div><span class="chip t-lav">${icon('mas')}Agregar</span></button>`).join('') || (t ? '<p class="muted">Sin resultados.</p>' : '');
     };
     pintarItems(); pintarRes();
     q('#kvBus', box).oninput = e => { buscar = e.target.value; pintarRes(); };
@@ -80,6 +82,7 @@ export function editarKitV(kit, { arts, doc, guardar, despues }) {
     q('#kvItems', box).addEventListener('change', e => { const i = e.target.dataset.kvt; if (i != null) k.items[i].talla = e.target.value; });
     q('#kvItems', box).addEventListener('click', e => { const b = e.target.closest('[data-kvq]'); if (b) { k.items.splice(+b.dataset.kvq, 1); pintarItems(); } });
     q('#kvPrecio', box).oninput = resumen;
+    q('#kvCat', box)?.addEventListener('click', () => { const estado = { ...kit, id: k.id, nombre: q('#kvNom', box).value.trim(), items: k.items }; const pr = num(q('#kvPrecio', box).value); cerrar(); desdeCatalogo({ ...estado, precio: pr || null }); });
     q('#kvDel', box)?.addEventListener('click', async () => {
       if (!(await confirmar(`Se eliminará tu kit ${k.nombre}.`, 'Eliminar kit'))) return;
       if (guardar({ kits: (doc?.kits || []).filter(x => x.id !== k.id), precios: { [claveKitV(k)]: 0 } })) { cerrar(); toast('Kit eliminado'); despues?.(); }

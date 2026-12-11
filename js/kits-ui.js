@@ -6,19 +6,30 @@ import { icon } from './ui.js';
 import { guardarFoto, obtenerFoto, pintarMinis } from './fotos.js';
 import { infoInventario } from './excel.js';
 import { $app, esc, q, qa, money, num, toast, modal, confirmar, vacio, persona } from './comun.js';
-import { todosLosPrecios } from './vendedor.js';
+import { todosLosPrecios, iniciarSeleccionKit } from './vendedor.js';
 
 const miniHTML = id => `<span class="mini-foto">${id ? `<img data-foto="${esc(id)}" alt="" hidden>` : ''}<span class="sin-foto">${icon('caja')}</span></span>`;
+
+/** Arma un kit marcando los artículos en el catálogo; al continuar abre el formulario con ellos. */
+export function armarKitDesdeCatalogo(estado = {}) {
+  const prod = id => S.obtener('productos', id) || {};
+  iniciarSeleccionKit({
+    items: (estado.componentes || []).map(c => ({ a: { productoId: c.productoId, nombre: prod(c.productoId).nombre || 'Producto', precio: Number(prod(c.productoId).precio || 0), fotoId: prod(c.productoId).fotoId || null }, cant: Number(c.cantidad || 1), talla: c.talla || '' })),
+    continuar: its => editarKit({ ...estado, componentes: its.map(x => ({ productoId: x.a.productoId, cantidad: x.cant, talla: x.talla || '' })) }, () => { location.hash = '#/kits'; })
+  });
+  if (location.hash === '#/catalogo') window.dispatchEvent(new HashChangeEvent('hashchange')); else location.hash = '#/catalogo';
+  window.scrollTo(0, 0);
+}
 
 export function vistaKits() {
   const info = infoInventario(), ks = K.kits();
   const kitsVend = todosLosPrecios().flatMap(d => (d.kits || []).map(k => ({ d, k })));
   $app.innerHTML = `<a class="volver" href="#/inventario">${icon('atras')}Inventario</a>
     <div class="cabecera"><div><h1>Kits</h1><p>Junta varios artículos y véndelos por un precio propio. Al entregar un kit en consignación o en venta directa se descuenta cada artículo del inventario.</p></div>
-      <button class="btn pri" id="kNuevo">${icon('mas')}Nuevo kit</button></div>
+      <div class="acciones" style="margin:0"><button class="btn pri" id="kCat">${icon('caja')}Armar desde el catálogo</button><button class="btn" id="kNuevo">${icon('mas')}Nuevo kit</button></div></div>
     ${ks.length ? `<div class="lista">${ks.map(k => {
       const d = K.disponibleKit(k, info), su = K.sumasKit(k);
-      return `<button class="fila" data-kit="${esc(k.id)}">${miniHTML(k.fotoId)}<div class="cuerpo"><div class="t1">${esc(k.nombre)}${k.ocultoCatalogo ? ' <span class="chip gris">Oculto a vendedores</span>' : ''}</div>
+      return `<button class="fila" data-kit="${esc(k.id)}">${miniHTML(K.miniKit(k))}<div class="cuerpo"><div class="t1">${esc(k.nombre)}${k.ocultoCatalogo ? ' <span class="chip gris">Oculto a vendedores</span>' : ''}</div>
         <div class="t2">${esc(K.contenidoKit(k).join(', '))}</div></div>
         <div class="lado">${money(k.precio)}<small>${d > 0 ? `${d} disponible(s)` : 'Sin existencias'}${su.precio ? ` · por separado ${money(su.precio)}` : ''}</small></div></button>`;
     }).join('')}</div>` : `<div class="panel">${vacio('caja', 'Aún no hay kits. Crea uno con "Nuevo kit".')}</div>`}
@@ -30,6 +41,7 @@ export function vistaKits() {
     }).join('')}</div>` : ''}`;
   pintarMinis($app);
   q('#kNuevo').onclick = () => editarKit({}, vistaKits);
+  q('#kCat').onclick = () => armarKitDesdeCatalogo();
   qa('[data-kit]').forEach(b => (b.onclick = () => editarKit(K.kitDe(b.dataset.kit), vistaKits)));
 }
 
@@ -38,15 +50,16 @@ export function editarKit(kit, despues) {
   const k = { nombre: '', precio: '', componentes: [], fotoId: null, ocultoCatalogo: false, ...kit, componentes: [...(kit.componentes || [])].map(c => ({ ...c })) };
   const info = infoInventario();
   const prods = S.listar('productos').sort((a, b) => a.nombre.localeCompare(b.nombre));
-  let fotoNueva = null, buscar = '';
+  let fotoNueva = null, buscar = '', quitarFoto = false;
   modal(`<h2>${k.id ? 'Kit' : 'Nuevo kit'}</h2><form id="fkit" novalidate>
-    <div class="foto-prod"><div class="foto-caja" id="kFoto">${k.fotoId ? `<img data-foto="${esc(k.fotoId)}" data-grande="1" alt="Foto del kit" hidden>` : ''}<span class="sin-foto">${icon('caja')}<small>Sin foto</small></span></div>
+    <div class="foto-prod"><div class="foto-caja" id="kFoto">${K.fotoPropiaKit(k) ? `<img data-foto="${esc(k.fotoId)}" data-grande="1" alt="Foto del kit" hidden>` : ''}<span class="sin-foto">${icon('caja')}<small>Sin foto</small></span></div>
       <div class="foto-acc"><label class="btn sm">${icon('mas')}Tomar foto<input type="file" class="foto-input" accept="image/*" capture="environment" hidden></label><label class="btn sm">${icon('pdf')}Elegir de la galería<input type="file" class="foto-input" accept="image/*" hidden></label>
-      <small class="muted">Sin foto, se usa la del primer artículo.</small></div></div>
+      <small class="muted" id="kFotoNota">${K.fotoPropiaKit(k) ? '' : 'Sin foto propia: se muestran las fotos de sus artículos en pequeño.'}</small>${K.fotoPropiaKit(k) ? '<button type="button" class="btn sm ghost" id="kQuitarFoto">Usar las fotos de los artículos</button>' : ''}</div></div>
     <label for="kNom">Nombre del kit</label><input id="kNom" value="${esc(k.nombre)}" placeholder="Ej.: Kit regalo perfume + crema" required>
     <h3 style="margin:16px 0 6px">Artículos del kit</h3>
     <div id="kComps" class="lista" style="box-shadow:none;padding:0"></div>
-    <div class="buscar" style="margin-top:10px">${icon('buscar')}<input id="kBus" type="search" placeholder="Buscar producto para agregar"></div>
+    <button type="button" class="btn" id="kDesdeCat" style="margin-top:10px">${icon('caja')}Agregar desde el catálogo</button>
+    <div class="buscar" style="margin-top:10px">${icon('buscar')}<input id="kBus" type="search" placeholder="O busca por artículo, categoría o código"></div>
     <div id="kRes" class="lista sel-lista" style="box-shadow:none;padding:0;margin-top:6px;max-height:220px;overflow:auto"></div>
     <div class="f2" style="margin-top:12px"><div><label for="kPrecio">Precio del kit <span class="muted">(al que lo das)</span></label><input id="kPrecio" type="number" inputmode="decimal" min="0" step="any" value="${esc(k.precio)}"></div><div></div></div>
     <p class="hint" id="kResumen"></p>
@@ -74,7 +87,7 @@ export function editarKit(kit, despues) {
     const pintarRes = () => {
       const t = buscar.trim().toLowerCase();
       const lista = t ? prods.filter(p => !k.componentes.some(c => c.productoId === p.id) && [p.nombre, p.referencia, p.categoria, p.codigoBarras].join(' ').toLowerCase().includes(t)).slice(0, 30) : [];
-      q('#kRes', box).innerHTML = lista.map(p => `<button type="button" class="fila" data-kadd="${esc(p.id)}">${miniHTML(p.fotoId)}<div class="cuerpo"><div class="t1">${esc(p.nombre)}</div><div class="t2">${money(p.precio || 0)} · ${info[p.id]?.disponible || 0} en bodega</div></div><span class="chip t-lav">${icon('mas')}Agregar</span></button>`).join('')
+      q('#kRes', box).innerHTML = lista.map(p => `<button type="button" class="fila" data-kadd="${esc(p.id)}">${miniHTML(p.fotoId)}<div class="cuerpo"><div class="t1">${esc(p.nombre)}</div><div class="t2">${money(p.precio || 0)}${p.categoria ? ` · ${esc(p.categoria)}` : ''} · ${info[p.id]?.disponible || 0} en bodega</div></div><span class="chip t-lav">${icon('mas')}Agregar</span></button>`).join('')
         || (t ? '<p class="muted">Sin resultados.</p>' : '');
       pintarMinis(box);
     };
@@ -85,10 +98,12 @@ export function editarKit(kit, despues) {
     q('#kComps', box).addEventListener('change', e => { const i = e.target.dataset.ktalla; if (i != null) { k.componentes[i].talla = e.target.value; resumen(); } });
     q('#kComps', box).addEventListener('click', e => { const b = e.target.closest('[data-kquitar]'); if (b) { k.componentes.splice(+b.dataset.kquitar, 1); pintarComps(); } });
     q('#kPrecio', box).oninput = resumen;
+    q('#kDesdeCat', box).onclick = () => { const estado = { ...kit, nombre: q('#kNom', box).value.trim(), precio: num(q('#kPrecio', box).value) || '', ocultoCatalogo: q('#kOculto', box).checked, fotoId: fotoNueva || (quitarFoto ? null : K.fotoPropiaKit(k)), fotoPropia: !!(fotoNueva || (!quitarFoto && K.fotoPropiaKit(k))), componentes: k.componentes }; cerrar(); armarKitDesdeCatalogo(estado); };
     qa('.foto-input', box).forEach(inp => (inp.onchange = async e => {
       const file = e.target.files[0]; if (!file) return; e.target.value = '';
-      try { fotoNueva = await guardarFoto(file); const fo = await obtenerFoto(fotoNueva); q('#kFoto', box).innerHTML = `<img src="${fo.img}" alt="Foto del kit">`; } catch (err) { toast(err.message, true); }
+      try { fotoNueva = await guardarFoto(file); quitarFoto = false; const fo = await obtenerFoto(fotoNueva); q('#kFoto', box).innerHTML = `<img src="${fo.img}" alt="Foto del kit">`; } catch (err) { toast(err.message, true); }
     }));
+    q('#kQuitarFoto', box)?.addEventListener('click', () => { quitarFoto = true; fotoNueva = null; q('#kFoto', box).innerHTML = `<span class="sin-foto">${icon('caja')}<small>Sin foto</small></span>`; q('#kFotoNota', box).textContent = 'Se mostrarán las fotos de sus artículos en pequeño.'; q('#kQuitarFoto', box).remove(); });
     q('#kDel', box)?.addEventListener('click', async () => {
       if (!(await confirmar(`Se eliminará el kit ${k.nombre}. Las consignaciones y ventas que ya lo tienen no cambian.`, 'Eliminar kit'))) return;
       S.borrar('kits', k.id); cerrar(); toast('Kit eliminado'); despues?.();
@@ -99,8 +114,8 @@ export function editarKit(kit, despues) {
       if (!nombre) return toast('Escribe el nombre del kit', true);
       if (k.componentes.length < 1 || (k.componentes.length === 1 && Number(k.componentes[0].cantidad) < 2)) return toast('Un kit lleva al menos dos artículos', true);
       if (!(precio > 0)) return toast('Escribe el precio del kit', true);
-      const fotoId = fotoNueva || k.fotoId || S.obtener('productos', k.componentes[0].productoId)?.fotoId || null;
-      const g = S.guardar('kits', { ...kit, nombre, precio, fotoId, ocultoCatalogo: q('#kOculto', box).checked, componentes: k.componentes.map(c => ({ productoId: c.productoId, cantidad: Number(c.cantidad), talla: c.talla || '' })) });
+      const fotoId = fotoNueva || (quitarFoto ? null : K.fotoPropiaKit(k));
+      const g = S.guardar('kits', { ...kit, nombre, precio, fotoId, fotoPropia: !!fotoId, ocultoCatalogo: q('#kOculto', box).checked, componentes: k.componentes.map(c => ({ productoId: c.productoId, cantidad: Number(c.cantidad), talla: c.talla || '' })) });
       cerrar(); toast(k.id ? 'Kit actualizado' : 'Kit creado'); despues?.(g);
     };
   });

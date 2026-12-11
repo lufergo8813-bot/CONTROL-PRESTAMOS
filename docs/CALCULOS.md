@@ -1,6 +1,6 @@
 # Cómo calcula la app
 
-Implementado en `js/calc.js` y verificado por `tests/calc.test.js` (`node tests/calc.test.js`, 20 pruebas).
+Implementado en `js/calc.js` y verificado por `tests/calc.test.js` (`node tests/calc.test.js`, 24 pruebas).
 
 ## 1. Tasa mensual equivalente (im)
 | Tipo de tasa | Fórmula | Ejemplo |
@@ -33,6 +33,12 @@ Fija por mes (× meses), % mensual sobre saldo de capital, o cobro único con el
 - **Cuotas personalizadas:** usted define fechas y valores; la app indica cuánto va a capital/interés/administración y si falta cubrir algo (botón *Ajustar la última cuota*).
 - **Abonos libres:** sin calendario; fecha límite obligatoria.
 
+## 6b. Pagos extraordinarios (abono a capital)
+Disponibles en cuotas iguales, intereses periódicos y todo al final. El abono paga primero el interés y la administración causados desde la última cuota hasta ese día; el resto baja el capital. Desde esa fecha el plan se recalcula:
+- **Reducir plazo** (cuotas iguales): misma cuota, menos cuotas; la última ajusta el saldo.
+- **Reducir cuota**: mismas fechas restantes, cuota nueva con la fórmula del sistema francés sobre el saldo nuevo (en intereses periódicos, bajan los intereses de cada periodo).
+Ejemplo verificado: $1.000.000 al 2% en 12 cuotas, 3 cuotas pagadas y abono de $300.000 diez días después: $5.145 van a interés y $294.855 a capital. Reduciendo plazo quedan 6 cuotas en vez de 9 (ahorro de $46.546 en intereses); reduciendo cuota, la cuota baja de $94.560 a unos $58.400.
+
 ## 7. Ganancia estimada (vista previa)
 Suma de intereses + administración del plan si el deudor paga puntual. No incluye mora.
 
@@ -48,3 +54,39 @@ Por cada mes: lo que falta por cobrar de las cuotas con fecha en ese mes (descon
 Valor = Σ cantidad × valor unitario. Ventas reportadas = pagos (con detalle de unidades); devoluciones reducen el capital. Inventario "en su poder" = entregado − vendido − devuelto. Interés opcional sobre el saldo; mora opcional después de la fecha límite.
 
 Redondeo: a los decimales configurados (COP: 0).
+
+## 11. Inventario
+- Cada entrada de mercancía es un **lote** (cantidad y vencimiento opcional).
+- Por lote: **en bodega** = ingresado − entregado en consignación + devuelto; **en consignación** = entregado − devuelto − vendido.
+- Al consignar, la cantidad pedida se reparte entre lotes empezando por el que vence antes (**FEFO**). No se permite entregar más de lo que hay en bodega.
+- **Por vencer:** lotes con unidades (en bodega o en consignación) que vencen dentro de los días configurados en Ajustes (30 por defecto) o ya vencidos.
+- **Ganancia de la consignación:** (precio − costo) × unidades. "Realizada" cuenta las vendidas; "pendiente", las que la persona aún tiene.
+- Verificado en `tests/inventario.test.js` (6 pruebas).
+
+## 12. Auditoría por muestreo (AQL)
+- Población N = lotes con unidades disponibles en bodega de las categorías elegidas (todo el inventario si se eligen todas; los productos sin categoría forman el grupo "Sin categoría"). Con N y el nivel de inspección general II se obtiene la letra de código (A…Q) y el tamaño de muestra n (ISO 2859-1, tabla 1 y tabla 2-A).
+- Con la letra y el AQL elegido se leen Ac (máximo de ítems con diferencia para aprobar) y Re = Ac + 1. Si la tabla remite a otra letra (flecha), se usa el plan de esa letra. Si n ≥ N se cuentan todos.
+- Muestra aleatoria con `crypto.getRandomValues` (Fisher–Yates).
+- Defectuoso: |físico − sistema| > 0. Aprobada si defectuosos ≤ Ac.
+- Exactitud por ítems = ítems sin diferencia ÷ ítems contados. Exactitud por unidades = 1 − Σ|dif| ÷ Σ sistema. Valor de la diferencia = Σ (físico − sistema) × costo.
+- Nota: Excelente ≥ 98 %, Buena ≥ 95 %, Regular ≥ 90 %, Deficiente < 90 % (exactitud por ítems).
+
+## 13. Ganancia esperada en el flujo de caja
+- Para cada cuota futura del plan (préstamos y ventas a cuotas) se toma lo que falta por pagar y se separa en capital, intereses y administración según el plan de pagos.
+- Si la cuota está pagada en parte, lo que falta se considera primero capital (los pagos cubren antes administración e intereses), para no sobreestimar la ganancia.
+- Consignaciones sin plan: en la fecha límite se toman los intereses, la administración y la mora pendientes al día de hoy.
+- Ganancia esperada = intereses + administración. No incluye mora (depende de atrasos futuros) ni la ganancia por precio de las ventas (esa se ve en cada venta).
+
+## 14. Informe de ventas
+- **Ventas directas**: cuentan en la fecha de la venta. Valor = (unidades − devueltas) × precio unitario × (total ÷ subtotal), es decir, ya con el descuento general prorrateado.
+- **Consignación**: cuenta lo que el consignatario pagó como vendido (movimientos de pago con detalle de productos), en la fecha de ese pago, al precio pactado.
+- Ganancia en productos = valor vendido − unidades × costo. Lo vendido sin costo registrado se muestra aparte y no entra en la ganancia ni en el margen.
+- "Cómo está hoy" no depende del periodo: por cobrar y vencido de ventas y consignaciones, y mercancía aún en poder de consignatarios (a precio y a costo). "Recaudado" sí es del periodo: pagos recibidos (incluida la cuota inicial).
+
+## 15. Comisión, propietarios, dólares y tallas
+- **Costo en dólares**: costo en pesos = costo USD × TRM del día de ingreso (fija; no cambia con el dólar). La TRM sugerida es la oficial publicada en datos.gov.co (Superintendencia Financiera).
+- **Por comisión**: el artículo no es inventario propio. Tu ganancia = precio cobrado × comisión %. Al propietario le corresponde precio cobrado × (1 − comisión %). No cuenta en el valor de bodega a costo.
+- **Cuándo se le debe al propietario**: venta directa → su parte × (lo cobrado al cliente ÷ total neto de la venta), así en ventas a cuotas se le debe a medida que el cliente paga; consignación → cuando el consignatario paga lo vendido. Devoluciones no generan deuda.
+- Le debes = lo que le corresponde por lo cobrado − pagos registrados. "Le deberás" = su parte de lo que aún falta cobrar.
+- **Tallas**: cada lote lleva su talla; al vender se elige la talla y se toman primero los lotes que vencen antes dentro de esa talla.
+- En cada venta o entrega se copia la clasificación del artículo (propietario, modalidad, comisión, talla), para que cambios posteriores no alteren lo ya vendido.

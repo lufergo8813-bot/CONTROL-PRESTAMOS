@@ -10,7 +10,51 @@
 - **Pagaré electrónico:** varios juzgados han negado mandamiento de pago con pagarés firmados con firma electrónica simple porque no se puede verificar que la firma provenga del deudor; los aceptados suelen tener firma digital certificada (p. ej. DECEVAL). Por eso la app recomienda conservar también el **pagaré impreso firmado a mano con huella**. La firma electrónica de la app (en pantalla o por enlace, con huella SHA-256, fecha, dispositivo y correo) sirve como prueba de aceptación, pero su fuerza ejecutiva no está garantizada.
 - **Plantilla:** el texto del pagaré (`js/legal.js`) sigue los requisitos generales de los títulos valores y del pagaré (Código de Comercio, arts. 621 y 709) e incluye mora al máximo legal (art. 884), cláusula aceleratoria y dispensa de protesto. **Hágala revisar por un abogado** antes de usarla en cobros.
 - **Usura:** la app avisa si la tasa pactada supera la usura del mes, pero no lo impide. Cobrar por encima de la usura puede ser delito (art. 305 Código Penal).
-- **Lectura automática de la usura:** depende del formato de la página de la Superfinanciera; si cambia, la lectura falla y se debe escribir la tasa a mano en Ajustes.
+- **Lectura automática de la usura:** el cartero busca el comunicado mensual "Superfinanciera certifica el Interés Bancario Corriente" revisando las publicaciones siguientes a la última encontrada (usura = 1,5 × interés bancario corriente de consumo y ordinario). Si la Superfinanciera cambia el formato, la lectura falla y se escribe la tasa a mano en Ajustes.
+
+## Inventario (versión 2.2)
+- Confirmado: existencias por lote con vencimiento; Excel con o sin fotos; costo y precio; alertas de vencimiento; referencia, categoría y código de barras con escáner.
+- Las fotos se reducen (máx. 800 px) y se guardan en el almacenamiento del navegador (IndexedDB), no en el almacenamiento normal, que es muy pequeño. Si activa la sincronización, también se copian a Supabase.
+- La **copia de seguridad JSON no incluye las fotos**; para conservarlas entre dispositivos use la sincronización.
+- Escáner: usa el lector nativo del navegador (Android y Chrome en computador); en iPhone/iPad carga la librería ZXing desde internet. Siempre se puede escribir el código a mano.
+- No se pueden borrar lotes ni productos que tengan unidades entregadas en consignación.
+
+## Usuarios, carga masiva y auditoría (versión 2.3)
+- Roles: administradora (primer usuario), socia e inventario. Los permisos se aplican **en la base de datos** (RLS), no solo en pantalla: el rol inventario no puede leer préstamos ni personas aunque modifique la app.
+- Supabase no permite que la app cree usuarios con la clave pública; por seguridad el usuario se crea en el panel de Supabase y la app le asigna el rol.
+- Carga masiva: el producto se reconoce por código de barras → referencia → nombre (sin tildes ni mayúsculas). Un lote se considera repetido si coinciden el código de lote y la fecha de vencimiento. Nunca se cambian precio ni costo de un producto existente.
+- Las imágenes pegadas en Excel se leen tanto flotantes como "colocadas en la celda" (Excel 365). Google Sheets no exporta imágenes: allí usar el nombre del archivo.
+- Auditoría: AQL elegido en cada auditoría, ISO 2859-1 nivel general II, muestreo simple normal; la unidad de muestreo es el lote con unidades en bodega; un ítem es defectuoso si físico ≠ sistema. Las diferencias se comparan contra el sistema al momento de terminar el conteo. Ajustar es opcional y queda registrado (antes/después).
+
+## Vendedores (versión 2.4)
+- Confirmado: la venta reportada queda **por confirmar** hasta que la administradora o la socia reciben el dinero; las devoluciones también se reportan y se confirman al recibir los productos. El vendedor ve lo que debe, la fecha límite, su puntaje y sus movimientos.
+- El vendedor no lee las consignaciones originales: el servidor le prepara una copia (`vista_vendedor`) **sin costo, notas internas, recordatorios ni datos de la persona**. Tampoco lee Personas, préstamos ni ajustes (solo la tasa de usura y el formato de moneda).
+- Sí recibe los movimientos (abonos) de sus consignaciones; la app no le muestra la nota interna de cada movimiento, pero el dato viaja a su dispositivo. Evite escribir en esas notas algo que el vendedor no deba saber.
+- Su puntaje se calcula solo con sus consignaciones; el que usted ve también incluye préstamos, si los tiene.
+- El vendedor solo puede crear reportes en estado "pendiente" y sobre sus propias consignaciones (lo verifica la base de datos); no puede confirmarlos ni modificarlos después de revisados.
+
+## Ventas directas (versión 2.5)
+- Se guardan como registros de `prestamos` con clase `venta`: reutilizan el motor de cuotas, mora, recordatorios y puntaje. `monto` es el saldo financiado (total − cuota inicial); `total`, `subtotal` y `descuentoValor` guardan la venta.
+- La cuota inicial (o el pago de contado) es un movimiento propio tipo `inicial`: aparece en los movimientos y en la cuenta, pero no afecta el plan de cuotas (ya está descontada del financiado).
+- Inventario: las unidades salen al guardar la venta; solo las devoluciones las regresan. Un producto "que no está en el inventario" crea el producto (o un lote nuevo si ya existe con el mismo nombre) con la cantidad vendida, de modo que queda la entrada y la salida.
+- El descuento general se reparte proporcionalmente para valorar devoluciones y la ganancia. Interés opcional por venta; ventas sin pagaré (no se pidió).
+- El rol Inventario también lee las ventas directas (sin datos de las personas) para calcular existencias; requiere ejecutar de nuevo `schema.sql` (versión 5).
+- Cuentas: las listas muestran nombre, entidad y número. Pagaré: se puede volver a generar con los datos actuales; si ya estaba firmado, el anterior queda "reemplazado" (no se borra) y el nuevo debe firmarse.
+
+## Usados y propietarios (versión 2.7)
+- Confirmado: propietario = persona registrada; comisión pagada al propietario cuando el cliente paga (proporcional en cuotas); TRM del día de ingreso; varias tallas por producto (talla por lote).
+- Los pagos a propietarios se guardan en la colección `pagos_propietarios` (solo administradora y socia; requiere schema.sql versión 6).
+- El rol Inventario puede registrar artículos con propietario existente pero no ve los nombres ni crea personas.
+
+## Catálogo general y pedidos (versión 2.9)
+- El catálogo general se publica como filas `vvcat:<producto>` en `vista_vendedor`, escritas solo por administradora/socia. Llevan foto, nombre, precio, categoría, tallas y si es usado; nunca cantidades, costos, propietarios ni comisiones (decisión: "Solo Disponible").
+- Los vendedores pueden leer una foto solo si una fila de catálogo vigente la referencia; al ocultar o agotar el producto la fila se marca borrada y la foto deja de ser visible.
+- Los pedidos son `reportes` con `tipo: 'pedido'`; el vendedor solo crea los suyos y solo en estado pendiente. No mueven inventario: la entrega se hace con una consignación normal (FEFO), que marca el pedido como atendido.
+
+## Kits y precios propios (versión 2.10)
+- Los kits son una colección aparte (`kits`) para no mezclarse con los productos (existencias, valor en bodega, auditorías y Excel no cambian). Al entregarlos se convierten en filas normales de consignación/venta con `kitId`, `kitNombre`, `kitCant` y `kitFotoId`, así que inventario, costos e informes siguen funcionando igual.
+- El precio del kit se reparte proporcional al precio individual de cada artículo; el sobrante del redondeo va al artículo con cantidad 1.
+- Los precios propios de cada vendedor se guardan en `reportes` con `tipo: 'precios'` e id `pv-<persona>`; solo ese vendedor puede escribir el suyo (regla en la base de datos) y la administradora y la socia los leen.
 
 ## Decisiones técnicas
 | Tema | Decisión | Alternativa |

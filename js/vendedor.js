@@ -20,7 +20,7 @@ export function puedeVerCatalogo(pid, preview = false) {
 export const pedidosPendientes = () => S.listar('reportes').filter(r => r.estado === 'pendiente' && r.tipo === 'pedido');
 /** Artículos del catálogo general publicado para los vendedores. */
 const articulosGenerales = () => S.listar('vista_vendedor').filter(v => v.tipo === 'catalogo')
-  .map(v => ({ productoId: v.productoId, nombre: v.nombre, precio: Number(v.precio || 0), fotoId: v.fotoId || null, usado: !!v.usado, categoria: v.categoria || '', tallasOrden: (v.tallas || []).map(t => [t, null]), total: null, esKit: !!v.esKit, contenido: v.contenido || [] }))
+  .map(v => ({ productoId: v.productoId, nombre: v.nombre, precio: Number(v.precio || 0), fotoId: v.fotoId || null, usado: !!v.usado, categoria: v.categoria || '', tallasOrden: (v.tallas || []).map(t => [t, null]), total: null, esKit: !!v.esKit, contenido: v.contenido || [], fotos: v.fotos || [] }))
   .sort((a, b) => a.nombre.localeCompare(b.nombre));
 
 /** Igual que la copia del servidor (vista_vendedor): sin costo, notas, recordatorios ni datos de la persona. */
@@ -92,7 +92,12 @@ export function vistaVendedor(opts = {}) {
     // un kit completo se vende ya; uno incompleto va a "Para pedir" (al cliente, como encargo si lo que falta se puede pedir)
     const pedibles = new Set(generales.map(g => g.productoId));
     const kitsListos = kitsV.filter(a => a.total > 0), kitsFaltan = kitsV.filter(a => !(a.total > 0) && (!modoCliente || a.faltan.every(it => it.productoId && pedibles.has(it.productoId))));
-    const editarKV = k => KV.editarKitV(k, { arts: [...propios, ...generales], doc: preciosDe(S.syncCfg().persona), guardar: guardarPrecios, despues: repintar });
+    // armar un kit: se marcan los artículos en el catálogo y luego se completa el formulario
+    const aItemKV = ({ a, cant, talla }) => ({ clave: claveSel(a), productoId: a.productoId || '', nombre: a.nombre, cantidad: cant, talla: talla || '', fotoId: a.fotoId || null, precioBase: Number(a.precio || 0) });
+    const deItemKV = it => ({ a: { productoId: it.productoId, nombre: it.nombre, precio: it.precioBase, fotoId: it.fotoId }, cant: Number(it.cantidad || 1), talla: it.talla || '' });
+    const editarKV = (k, precioInicial) => KV.editarKitV(k, { arts: [...propios, ...generales], doc: preciosDe(S.syncCfg().persona), guardar: guardarPrecios, despues: repintar, precioInicial,
+      desdeCatalogo: estado => { iniciarSeleccionKit({ items: estado.items.map(deItemKV), continuar: its => editarKV({ ...estado, items: its.map(aItemKV) }, estado.precio) }); pestanaVend = 'catalogo'; repintar(); window.scrollTo(0, 0); } });
+    const armarDesdeCatalogo = () => { iniciarSeleccionKit({ continuar: its => editarKV({ nombre: '', items: its.map(aItemKV) }) }); repintar(); window.scrollTo(0, 0); };
     const tiene = new Map(propios.filter(a => a.productoId).map(a => [a.productoId, a.total]));
     const paraPedir = generales.map(g => ({ ...g, yaTienes: tiene.get(g.productoId) || 0 })).filter(g => !modoCliente || !g.yaTienes);
     vistaCatalogo({ secciones: [
@@ -100,7 +105,7 @@ export function vistaVendedor(opts = {}) {
         { id: 'pedir', titulo: modoCliente ? 'Disponible por encargo' : 'Para pedir', ayuda: modoCliente ? 'Se consigue en pocos días.' : 'No lo tienes: tócalo y pídelo.', arts: [...kitsFaltan, ...paraPedir] }],
       pedir: a => (preview ? toast('Es una vista previa: el vendedor pide desde su propia app', true) : dialogoPedido(a)),
       banner, tabs, repintar, vend,
-      armarKit: vend.editable ? () => editarKV(null) : null,
+      armarKit: vend.editable ? armarDesdeCatalogo : null,
       kitAcciones: vend.editable ? { editar: a => editarKV(a.kitV), reportar: a => KV.reportarVentaKit(a, asignados, { despues: repintar }), pedir: a => KV.pedirFaltantes(a, generales) } : null, titulo: 'Catálogo', intro: generales.length ? `${primer} son los artículos que tienes para vender; abajo, lo que puedes pedir.` : `${primer} son los artículos que tienes para vender. Toca uno para verlo en grande.`, mostrarCantidad: true,
       vacioTxt: asignados.length ? 'Ya vendiste o devolviste toda la mercancía. ¡Buen trabajo!' : 'Todavía no tienes mercancía asignada.' });
     enlazar(); return;
@@ -229,7 +234,8 @@ function articulosCatalogo(lista) {
   for (const { p, inv, pend } of lista) inv.forEach((x, i) => {
     const disp = x.enPoder - (pend[i] || 0), it = p.productos[i] || {};
     if (it.kitId) { // los artículos de un kit se muestran juntos, como el kit
-      const g = km.get(it.kitId) || { nombre: it.kitNombre || 'Kit', fotoId: it.kitFotoId || x.fotoId || null, comps: {} };
+      const g = km.get(it.kitId) || { nombre: it.kitNombre || 'Kit', fotoId: it.kitFotoId || null, fotos: [], comps: {} };
+      if (!g.fotoId && x.fotoId && !g.fotos.includes(x.fotoId) && g.fotos.length < 4) g.fotos.push(x.fotoId);
       const ck = `${it.productoId || limpiarNombre(x.descripcion)}|${tallaDe(it)}`;
       const c = g.comps[ck] || (g.comps[ck] = { disp: 0, cant: Number(it.kitCant || 1), unit: Number(x.valorUnitario || 0), nombre: limpiarNombre(x.descripcion).replace(/^Kit [^:]*:\s*/, '') });
       c.disp += Math.max(0, disp); km.set(it.kitId, g); return;
@@ -245,7 +251,7 @@ function articulosCatalogo(lista) {
   });
   const kitsArts = [...km.entries()].map(([id, g]) => {
     const cs = Object.values(g.comps);
-    return { productoId: 'kit:' + id, esKit: true, nombre: g.nombre, fotoId: g.fotoId, usado: false, categoria: 'Kits', tallasOrden: [], vence: '',
+    return { productoId: 'kit:' + id, esKit: true, nombre: g.nombre, fotoId: g.fotoId, fotos: g.fotoId ? [] : g.fotos, usado: false, categoria: 'Kits', tallasOrden: [], vence: '',
       precio: Math.round(cs.reduce((s, c) => s + c.unit * c.cant, 0)), contenido: cs.map(c => `${c.nombre} × ${c.cant}`), total: Math.min(...cs.map(c => Math.floor(c.disp / c.cant))) };
   }).filter(a => a.total > 0);
   return [...kitsArts, ...[...m.values()].map(a => ({ ...a, tallasOrden: Object.entries(a.tallas).sort((x, y) => ordT(x[0]) - ordT(y[0]) || x[0].localeCompare(y[0], 'es', { numeric: true })) }))
@@ -314,6 +320,18 @@ function enlazarCategorias() {
   const soltar = () => { x0 = null; setTimeout(() => { arrastrado = false; }, 0); };
   fila.addEventListener('pointerup', soltar); fila.addEventListener('pointerleave', soltar);
 }
+// ---------- Armar un kit marcando artículos en el catálogo ----------
+let selKit = null; // { items: Map(clave -> { a, cant, talla }), continuar(items) }
+export const claveSel = a => a.productoId || 'n:' + String(a.nombre).toLowerCase();
+const seleccionable = a => !a.esKit && !a.esKitVend;
+/** Entra al modo selección: items ya elegidos (opcional) y qué hacer al tocar Continuar. */
+export function iniciarSeleccionKit({ items = [], continuar }) {
+  selKit = { items: new Map(items.map(x => [claveSel(x.a), x])), continuar };
+  modoCliente = false; buscarCat = ''; catFiltro = '';
+}
+export const enSeleccionKit = () => !!selKit;
+export const cancelarSeleccionKit = () => { selKit = null; };
+
 /**
  * Catálogo visual (fotos grandes, modo cliente, buscar, categorías y compartir).
  * arts: [{ nombre, precio, fotoId, usado, categoria, tallasOrden: [[talla, n|null]], total|null, enConsignacion? }]
@@ -325,36 +343,52 @@ export function vistaCatalogo({ arts: artsPlanos = [], secciones = null, banner 
   const filtro = buscarCat.trim().toLowerCase();
   const cats = [...new Set(todos.map(a => a.categoria).filter(Boolean))].sort((a, b) => a.localeCompare(b));
   if (catFiltro && !cats.includes(catFiltro)) catFiltro = '';
-  const arts = todos.filter(a => (!catFiltro || a.categoria === catFiltro) && (!filtro || a.nombre.toLowerCase().includes(filtro) || a.tallasOrden.some(([t]) => String(t).toLowerCase() === filtro)));
+  const arts = todos.filter(a => (!catFiltro || a.categoria === catFiltro) && (!filtro || a.nombre.toLowerCase().includes(filtro) || String(a.categoria || '').toLowerCase().includes(filtro) || a.tallasOrden.some(([t]) => String(t).toLowerCase() === filtro)));
+  const sel = selKit;
   const verCant = mostrarCantidad && !modoCliente;
   $app.onclick = null;
   $app.innerHTML = `${modoCliente ? '' : banner}
     ${modoCliente ? `<div class="cat-cliente-top"><div><div class="cat-marca">${esc(S.ajustes().prestamistaNombre || 'Catálogo')}</div><div class="muted">${todos.length} artículo(s) disponibles</div></div><button class="btn sm" id="salirCliente">${icon('atras')}Salir</button></div>`
+      : sel ? `<div class="cabecera"><div><h1>Armar kit</h1><p>Toca los artículos que lleva el kit. Usa la búsqueda o las categorías para encontrarlos; con − y + cambias la cantidad.</p></div></div>`
       : `${volver}<div class="cabecera"><div><h1>${esc(titulo)}</h1><p>${esc(intro)}</p></div>${armarKit ? `<button class="btn" id="armarKit">${icon('mas')}Armar kit</button>` : ''}</div>${tabs}`}
     ${todos.length ? `<div class="cat-barra">
-        <label class="cat-buscar">${icon('buscar')}<input id="catBuscar" type="search" placeholder="Buscar artículo o talla" value="${esc(buscarCat)}" aria-label="Buscar en el catálogo"></label>
-        ${modoCliente ? '' : `${vend?.editable ? `<button class="btn" id="misPrecios">${icon('dinero')}Mis precios</button>` : ''}<button class="btn pri" id="modoCliente">${icon('persona')}Mostrar a un cliente</button>`}</div>
+        <label class="cat-buscar">${icon('buscar')}<input id="catBuscar" type="search" placeholder="Buscar artículo, categoría o talla" value="${esc(buscarCat)}" aria-label="Buscar en el catálogo"></label>
+        ${modoCliente || sel ? '' : `${vend?.editable ? `<button class="btn" id="misPrecios">${icon('dinero')}Mis precios</button>` : ''}<button class="btn pri" id="modoCliente">${icon('persona')}Mostrar a un cliente</button>`}</div>
       ${cats.length > 1 ? `<div class="cat-cats-wrap"><button type="button" class="cat-flecha izq" id="catIzq" aria-label="Ver categorías anteriores" hidden>‹</button><div class="filtros cat-cats" id="catCats"><button data-catf="" class="${!catFiltro ? 'on' : ''}">Todo</button>${cats.map(c => `<button data-catf="${esc(c)}" class="${catFiltro === c ? 'on' : ''}">${esc(c)}</button>`).join('')}</div><button type="button" class="cat-flecha der" id="catDer" aria-label="Ver más categorías" hidden>›</button></div>` : ''}
       ${arts.length ? (secciones ? secciones.map(sc => { const idx = arts.map((a, i) => [a, i]).filter(([a]) => a.__sec === sc.id); return idx.length ? `<section class="cat-sec sec-${sc.id}"><div class="sec-tit"><h2>${esc(sc.titulo)}</h2>${sc.ayuda ? `<small>${esc(sc.ayuda)}</small>` : ''}</div><div class="cat-grid">${idx.map(([a, i]) => tarjeta(a, i)).join('')}</div></section>` : ''; }).join('')
         : `<div class="cat-grid">${arts.map((a, i) => tarjeta(a, i)).join('')}</div>`)
         : '<p class="muted" style="text-align:center;margin:30px 0">No hay artículos con esa búsqueda.</p>'}`
-      : `<div class="panel">${vacio('caja', vacioTxt)}</div>`}`;
-  function tarjeta(a, i) { const propio = pc(a), visible = modoCliente && propio ? propio : a.precio, mia = a.__sec === 'mia', paraPedir = a.__sec === 'pedir'; return `<button class="cat-card ${paraPedir ? 'pedir' : ''}" data-art="${i}" aria-label="${esc(a.nombre)}, ${esc(money(visible))}">
-          <span class="cat-foto ${fotosListas(a) ? 'con-foto' : ''}" style="--tono:${tono(a.nombre)}">${fotoArt(a)}<span class="cat-ini">${iniciales(a.nombre)}</span>${a.esKitVend ? `<span class="cat-tag kit">${modoCliente ? 'Kit' : 'Mi kit'}</span>` : a.esKit ? '<span class="cat-tag kit">Kit</span>' : a.usado ? '<span class="cat-tag">Usado</span>' : ''}${a.esKitVend && !a.total && !modoCliente ? '<span class="cat-tag oculto">Te faltan artículos</span>' : ''}${a.oculto && !modoCliente ? '<span class="cat-tag oculto">Oculto a vendedores</span>' : ''}${mia && !modoCliente && a.total > 0 && !a.esKitVend ? `<span class="cat-tag tienes">Tienes ${a.total}</span>` : ''}${paraPedir && modoCliente ? '<span class="cat-tag encargo">Por encargo</span>' : ''}</span>
+      : `<div class="panel">${vacio('caja', vacioTxt)}</div>`}
+    ${sel ? (() => { const its = [...sel.items.values()], n = its.reduce((t, x) => t + x.cant, 0), suma = its.reduce((t, x) => t + Number(x.a.precio || 0) * x.cant, 0);
+      return `<div style="height:110px" aria-hidden="true"></div><div class="barra-kit" role="region" aria-label="Kit en preparación"><div><b>${its.length} artículo(s)</b>${n !== its.length ? ` · ${n} unidades` : ''}<br><small>Por separado ${money(suma)}</small></div>
+        <button class="btn ghost" id="selCancelar">Cancelar</button><button class="btn pri" id="selContinuar" ${its.length ? '' : 'disabled'}>Continuar</button></div>`; })() : ''}`;
+  function tarjeta(a, i) { const propio = pc(a), visible = modoCliente && propio ? propio : a.precio, mia = a.__sec === 'mia', paraPedir = a.__sec === 'pedir'; const it = sel && seleccionable(a) ? sel.items.get(claveSel(a)) : null;
+    return `<button class="cat-card ${paraPedir ? 'pedir' : ''} ${sel ? (seleccionable(a) ? (it ? 'selec' : 'selecc-libre') : 'no-selec') : ''}" data-art="${i}" aria-pressed="${it ? 'true' : 'false'}" aria-label="${esc(a.nombre)}, ${esc(money(visible))}${it ? `, en el kit: ${it.cant}` : ''}">
+          ${it ? `<span class="sel-cant"><span role="button" data-selmenos="${i}" aria-label="Menos">−</span><b>${it.cant}</b><span role="button" data-selmas="${i}" aria-label="Más">+</span></span>` : ''}
+          <span class="cat-foto ${fotosListas(a) ? 'con-foto' : ''}" style="--tono:${tono(a.nombre)}">${fotoArt(a)}${it ? '<span class="sel-check" aria-hidden="true">✓</span>' : ''}<span class="cat-ini">${iniciales(a.nombre)}</span>${a.esKitVend ? `<span class="cat-tag kit">${modoCliente ? 'Kit' : 'Mi kit'}</span>` : a.esKit ? '<span class="cat-tag kit">Kit</span>' : a.usado ? '<span class="cat-tag">Usado</span>' : ''}${a.esKitVend && !a.total && !modoCliente ? '<span class="cat-tag oculto">Te faltan artículos</span>' : ''}${a.oculto && !modoCliente ? '<span class="cat-tag oculto">Oculto a vendedores</span>' : ''}${mia && !modoCliente && a.total > 0 && !a.esKitVend ? `<span class="cat-tag tienes">Tienes ${a.total}</span>` : ''}${paraPedir && modoCliente ? '<span class="cat-tag encargo">Por encargo</span>' : ''}</span>
           <span class="cat-info"><span class="cat-nombre">${esc(a.nombre)}</span><span class="cat-precio">${money(visible)}${vend && !modoCliente ? '<small> te cuesta</small>' : ''}</span>
             ${vend && !modoCliente && propio ? `<span class="cat-propio">Lo vendes a ${money(propio)}</span>` : ''}
             ${(a.esKit || a.esKitVend) && a.contenido?.length ? `<span class="cat-disp">${esc(a.contenido.length)} artículo(s)</span>` : ''}
             ${a.tallasOrden.length ? `<span class="cat-tallas">${a.tallasOrden.map(([t]) => `<span>${esc(t)}</span>`).join('')}</span>` : ''}
             ${verCant && a.total != null && !mia ? `<span class="cat-disp">${a.total} disponible(s)${a.enConsignacion ? ` · ${a.enConsignacion} en consignación` : ''}</span>` : ''}
-            ${paraPedir && !modoCliente ? `${a.yaTienes ? `<span class="cat-disp">Ya tienes ${a.yaTienes}</span>` : ''}${a.esKitVend ? (kitAcciones ? `<span class="cat-pedir" data-pedir="${i}" role="button" aria-label="Pedir lo que falta para ${esc(a.nombre)}">${icon('mas')}Pedir lo que falta</span>` : '') : pedir ? `<span class="cat-pedir" data-pedir="${i}" role="button" aria-label="Pedir ${esc(a.nombre)}">${icon('mas')}Pedir</span>` : ''}` : ''}</span></button>`; }
+            ${paraPedir && !modoCliente && !sel ? `${a.yaTienes ? `<span class="cat-disp">Ya tienes ${a.yaTienes}</span>` : ''}${a.esKitVend ? (kitAcciones ? `<span class="cat-pedir" data-pedir="${i}" role="button" aria-label="Pedir lo que falta para ${esc(a.nombre)}">${icon('mas')}Pedir lo que falta</span>` : '') : pedir ? `<span class="cat-pedir" data-pedir="${i}" role="button" aria-label="Pedir ${esc(a.nombre)}">${icon('mas')}Pedir</span>` : ''}` : ''}</span></button>`; }
   pintarGrandes($app);
   q('#catBuscar')?.addEventListener('input', e => { buscarCat = e.target.value; const pos = e.target.selectionStart; repintar(); const inp = q('#catBuscar'); if (inp) { inp.focus(); inp.setSelectionRange(pos, pos); } });
   enlazarCategorias();
   q('#misPrecios')?.addEventListener('click', () => dialogoMisPrecios(repintar));
   q('#armarKit')?.addEventListener('click', () => armarKit());
+  q('#selCancelar')?.addEventListener('click', () => { selKit = null; repintar(); });
+  q('#selContinuar')?.addEventListener('click', () => { const s0 = selKit; selKit = null; const y = window.scrollY; repintar(); window.scrollTo(0, y); s0.continuar([...s0.items.values()]); });
   q('#modoCliente')?.addEventListener('click', () => { modoCliente = true; repintar(); window.scrollTo(0, 0); });
   q('#salirCliente')?.addEventListener('click', () => { modoCliente = false; repintar(); });
   $app.onclick = e => {
+    if (sel) {
+      const mas = e.target.closest('[data-selmas]'), menos = e.target.closest('[data-selmenos]');
+      if (mas || menos) { const a = arts[+(mas || menos).dataset[mas ? 'selmas' : 'selmenos']], it = sel.items.get(claveSel(a)); if (it) { it.cant += mas ? 1 : -1; if (it.cant < 1) sel.items.delete(claveSel(a)); } return repintar(); }
+      const f2 = e.target.closest('[data-catf]'); if (f2) { if (arrastrado) return; catFiltro = f2.dataset.catf; verElegida = true; return repintar(); }
+      const c2 = e.target.closest('[data-art]'); if (c2) { const a = arts[+c2.dataset.art]; if (!seleccionable(a)) return toast('Un kit no puede ir dentro de otro kit', true); const k = claveSel(a); if (sel.items.has(k)) sel.items.delete(k); else sel.items.set(k, { a, cant: 1, talla: '' }); return repintar(); }
+      return;
+    }
     const pd = e.target.closest('[data-pedir]'); if (pd) { e.stopPropagation(); const a = arts[+pd.dataset.pedir]; return a.esKitVend ? kitAcciones?.pedir(a) : pedir?.(a); }
     const f = e.target.closest('[data-catf]'); if (f) { if (arrastrado) return; catFiltro = f.dataset.catf; verElegida = true; return repintar(); }
     const c = e.target.closest('[data-art]'); if (c) verArticulo(arts, +c.dataset.art, { cliente: modoCliente, mostrarCantidad: verCant, pedir: modoCliente ? null : pedir, vend, preciosVend: preciosVend && !modoCliente, repintar, kitAcciones: modoCliente ? null : kitAcciones });

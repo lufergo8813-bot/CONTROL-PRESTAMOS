@@ -63,7 +63,7 @@ function lienzo(aj) {
     L.y = doc.lastAutoTable.finalY + 7;
   };
   L.parrafo = (texto, { size = 9, color = 40, bold = false, sangria = 0, alto = 4.2 } = {}) => {
-    doc.setFont('helvetica', bold ? 'bold' : 'normal'); doc.setFontSize(size); doc.setTextColor(color);
+    doc.setFont('helvetica', bold ? 'bold' : 'normal'); doc.setFontSize(size); Array.isArray(color) ? doc.setTextColor(...color) : doc.setTextColor(color);
     const t = doc.splitTextToSize(texto, W - 2 * M - sangria);
     for (const linea of t) { L.salto(alto); doc.text(linea, M + sangria, L.y); L.y += alto; }
     L.y += 1.5;
@@ -107,10 +107,10 @@ export async function generarPDF(tipo, ctx) {
   const corte = ctx.fechaCorte || C.hoyISO();
   const est = C.estadoCuenta(p, abonos, corte, dec);
   const crono = est.cronograma;
-  const esCons = p.clase === 'consignacion';
+  const esCons = p.clase === 'consignacion', esVta = p.clase === 'venta';
   const L = lienzo(aj), { doc, W, M } = L;
 
-  L.encabezado(tipo === 'condiciones' ? (esCons ? 'CONDICIONES DE LA CONSIGNACIÓN' : 'CONDICIONES DEL PRÉSTAMO') : 'ESTADO DE CUENTA',
+  L.encabezado(tipo === 'condiciones' ? (esCons ? 'CONDICIONES DE LA CONSIGNACIÓN' : esVta ? 'CONDICIONES DE LA VENTA' : 'CONDICIONES DEL PRÉSTAMO') : 'ESTADO DE CUENTA',
     [`Referencia: ${p.codigo || p.id.slice(0, 8)}`, `Emitido: ${F(C.hoyISO())}${tipo === 'estado' ? `   ·   Corte: ${F(corte)}` : ''}`],
     [acreedor.nombre || 'Prestamista', acreedor.documento && `Doc.: ${acreedor.documento}`, acreedor.telefono, acreedor.email || aj.replyTo]);
 
@@ -123,8 +123,8 @@ export async function generarPDF(tipo, ctx) {
     lineas.slice(1).filter(Boolean).slice(0, 2).forEach((l, i) => doc.text(String(l), x + 4, L.y + 16.5 + i * 4.3));
   };
   const half = (W - 2 * M - 6) / 2;
-  caja(M, half, esCons ? 'RECIBE LA MERCANCÍA' : 'DEUDOR', [persona.nombre, persona.documento && `Doc.: ${persona.documento}`, [persona.telefono, persona.email].filter(Boolean).join('  ·  ')]);
-  caja(M + half + 6, half, esCons ? 'ENTREGA' : 'PRESTAMISTA', [acreedor.nombre, acreedor.documento && `Doc.: ${acreedor.documento}`, cuentaOrigen ? `Cuenta origen: ${cuentaOrigen.nombre}` : '']);
+  caja(M, half, esCons ? 'RECIBE LA MERCANCÍA' : esVta ? 'COMPRADOR' : 'DEUDOR', [persona.nombre, persona.documento && `Doc.: ${persona.documento}`, [persona.telefono, persona.email].filter(Boolean).join('  ·  ')]);
+  caja(M + half + 6, half, esCons ? 'ENTREGA' : esVta ? 'VENDEDOR' : 'PRESTAMISTA', [acreedor.nombre, acreedor.documento && `Doc.: ${acreedor.documento}`, cuentaOrigen ? `Cuenta origen: ${cuentaOrigen.nombre}` : '']);
   L.y += 31;
 
   if (tipo === 'estado') {
@@ -148,13 +148,15 @@ export async function generarPDF(tipo, ctx) {
     L.tabla({ body: filas, theme: 'plain', styles: { fontSize: 9, cellPadding: 1.4 }, columnStyles: { 0: { textColor: GRIS }, 1: { halign: 'right', fontStyle: 'bold' } } });
   }
 
-  L.seccion(esCons ? 'Condiciones de la consignación' : 'Condiciones pactadas');
+  L.seccion(esCons ? 'Condiciones de la consignación' : esVta ? 'Condiciones de la venta' : 'Condiciones pactadas');
   const im = C.tasaMensual(p.interes), a = p.admin || { tipo: 'ninguno' }, pl = p.plan || { tipo: 'libre' };
-  const cond = [[esCons ? 'Valor de la mercancía' : 'Monto prestado', $(p.monto)], [esCons ? 'Fecha de entrega' : 'Fecha del préstamo', F(p.fecha)],
-    ['Interés remuneratorio', im ? `${p.interes.tasa}% ${C.TIPOS_TASA[p.interes.tipo].toLowerCase()}${p.interes.tipo !== 'mensual' ? ` (${(im * 100).toFixed(4)}% mensual)` : ''}` : 'Sin interés']];
-  if (!esCons) cond.push(['Administración', a.tipo === 'ninguno' || !a.tipo ? 'No aplica' : a.tipo === 'pct_saldo' ? `${a.valor}% mensual sobre saldo` : `${$(a.valor)} ${a.tipo === 'unico' ? '(único)' : 'por mes'}`]);
+  const cond = esVta ? [['Valor total de la venta', $(p.total)], ...(p.descuentoValor ? [['Descuento incluido', $(p.descuentoValor)]] : []), [p.plan?.tipo === 'pago_unico' ? 'Pagado de contado' : 'Cuota inicial', $(p.cuotaInicial || 0)], ...(p.plan?.tipo === 'pago_unico' ? [] : [['Saldo financiado', $(p.monto)]]), ['Fecha de la venta', F(p.fecha)]]
+    : [[esCons ? 'Valor de la mercancía' : 'Monto prestado', $(p.monto)], [esCons ? 'Fecha de entrega' : 'Fecha del préstamo', F(p.fecha)]];
+  cond.push(
+    ['Interés remuneratorio', im ? `${p.interes.tasa}% ${C.TIPOS_TASA[p.interes.tipo].toLowerCase()}${p.interes.tipo !== 'mensual' ? ` (${(im * 100).toFixed(4)}% mensual)` : ''}` : 'Sin interés']);
+  if (!esCons && !esVta) cond.push(['Administración', a.tipo === 'ninguno' || !a.tipo ? 'No aplica' : a.tipo === 'pct_saldo' ? `${a.valor}% mensual sobre saldo` : `${$(a.valor)} ${a.tipo === 'unico' ? '(único)' : 'por mes'}`]);
   cond.push(['Interés de mora', p.mora?.activa === false ? 'No se cobra' : `Tasa máxima legal vigente: ${textoUsura(aj)}`]);
-  cond.push(['Forma de pago', esCons ? 'Pago de lo vendido y devolución de lo no vendido' : C.TIPOS_PLAN[pl.tipo]]);
+  cond.push(['Forma de pago', esCons ? 'Pago de lo vendido y devolución de lo no vendido' : esVta ? (pl.tipo === 'pago_unico' ? 'De contado' : 'A cuotas') : C.TIPOS_PLAN[pl.tipo]]);
   if (['cuotas_iguales', 'interes_periodico'].includes(pl.tipo)) cond.push(['Número y periodicidad', `${pl.numCuotas} cuotas, ${pl.periodo === 'dias' ? `cada ${pl.diasPeriodo} días` : C.PERIODOS[pl.periodo].label.toLowerCase()}`]);
   if (pl.tipo === 'cuotas_iguales') cond.push(['Cuota (capital + interés)', $(crono.cuotaBase)]);
   if (crono.filas.length) cond.push(['Primera / última cuota', `${F(crono.filas[0].fecha)} / ${F(crono.filas[crono.filas.length - 1].fecha)}`], ['Total a pagar según plan', $(crono.totales.cuota)], ['Total intereses + administración', $(crono.ganancia)]);
@@ -164,6 +166,14 @@ export async function generarPDF(tipo, ctx) {
   L.tabla({ body: cond, theme: 'striped', styles: { fontSize: 9, cellPadding: 2 }, columnStyles: { 0: { cellWidth: 62, textColor: GRIS }, 1: { fontStyle: 'bold' } } });
   if (p.mora?.activa !== false) L.aviso('ADVERTENCIA: si un pago no se realiza en la fecha acordada, desde el día siguiente el capital vencido causará intereses de mora a la tasa máxima legal permitida (tasa de usura certificada por la Superintendencia Financiera de Colombia para cada mes) hasta su pago total.');
 
+  if (esVta && p.productos?.length) {
+    L.seccion('Productos vendidos');
+    const inv = inventario(p, abonos);
+    L.tabla({ head: [['Producto', 'Cantidad', 'Devuelto', 'Precio unit.', 'Subtotal']],
+      body: inv.map(x => [x.descripcion, x.cantidad, x.devuelto || '', $(x.valorUnitario), $(x.cantidad * x.valorUnitario)]),
+      foot: [['SUBTOTAL', '', '', '', $(p.subtotal)], ...(p.descuentoValor ? [['DESCUENTO', '', '', '', '-' + $(p.descuentoValor)]] : []), ['TOTAL', '', '', '', $(p.total)]],
+      columnStyles: { 1: { halign: 'center' }, 2: { halign: 'center' }, 3: { halign: 'right' }, 4: { halign: 'right' } }, showFoot: 'lastPage' });
+  }
   if (esCons && p.productos?.length) {
     L.seccion('Mercancía entregada');
     const inv = inventario(p, abonos);
@@ -176,7 +186,7 @@ export async function generarPDF(tipo, ctx) {
   if (crono.filas.length) {
     L.seccion('Plan de pagos');
     const head = ['N°', 'Fecha', 'Capital', 'Interés', 'Admón.', 'Cuota total', 'Saldo capital'];
-    const body = crono.filas.map(f => [f.n, F(f.fecha), $(f.capital), $(f.interes), $(f.admin), $(f.cuota), $(f.saldoFinal)]);
+    const body = crono.filas.map(f => [f.tipo === 'extra' ? 'Extra' : f.n, F(f.fecha), $(f.capital), $(f.interes), $(f.admin), $(f.cuota), $(f.saldoFinal)]);
     L.tabla({ head: [head], body, foot: [['', 'TOTAL', $(crono.totales.capital), $(crono.totales.interes), $(crono.totales.admin), $(crono.totales.cuota), '']],
       columnStyles: Object.fromEntries(head.map((_, i) => [i, { halign: i < 2 ? 'center' : 'right' }])), showFoot: 'lastPage' });
     crono.advertencias.forEach(t => L.parrafo('Atención: ' + t, { size: 8, color: [170, 60, 20] }));
@@ -275,12 +285,53 @@ export async function generarInformePDF({ flujo, resumen, personas = [], ajustes
   L.seccion('Resumen');
   L.tabla({ body: resumen.map(([k, v]) => [k, $(v)]), theme: 'plain', styles: { fontSize: 9.5, cellPadding: 1.6 }, columnStyles: { 0: { textColor: GRIS }, 1: { halign: 'right', fontStyle: 'bold' } } });
   L.seccion('Flujo de caja esperado por mes');
-  L.tabla({ head: [['Mes', 'Cobros esperados', 'N° de cuotas']], body: flujo.meses.map(m => [mesTxt(m.mes), $(m.valor), m.detalle.length]), foot: [['TOTAL', $(flujo.totalProyectado), flujo.meses.reduce((s, m) => s + m.detalle.length, 0)]], columnStyles: { 1: { halign: 'right' }, 2: { halign: 'center' } } });
+  L.tabla({ head: [['Mes', 'Cobros esperados', 'Capital', 'Intereses', 'Administración', 'Ganancia', 'Cuotas']],
+    body: flujo.meses.map(m => [mesTxt(m.mes), $(m.valor), $(m.capital), $(m.interes), $(m.admin), $(m.ganancia), m.detalle.length]),
+    foot: [['TOTAL', $(flujo.totalProyectado), $(flujo.totalCapital), $(flujo.totalInteres), $(flujo.totalAdmin), $(flujo.totalGanancia), flujo.meses.reduce((s, m) => s + m.detalle.length, 0)]],
+    columnStyles: { 1: { halign: 'right' }, 2: { halign: 'right' }, 3: { halign: 'right' }, 4: { halign: 'right' }, 5: { halign: 'right', fontStyle: 'bold' }, 6: { halign: 'center' } }, showFoot: 'lastPage' });
+  L.parrafo('Ganancia = intereses + administración que se esperan cobrar si los pagos se hacen en la fecha pactada. No incluye la mora ni la ganancia por precio de las ventas.', { color: GRIS });
   const det = flujo.meses.flatMap(m => m.detalle).slice(0, 80);
   if (det.length) { L.seccion('Detalle de cobros esperados'); L.tabla({ head: [['Fecha', 'Persona', 'Referencia', 'Valor']], body: det.map(x => [fechaLarga(x.fecha, aj), x.nombre, x.prestamo.codigo || '', $(x.valor)]), columnStyles: { 3: { halign: 'right' } } }); }
   L.seccion('Personas que no están al día');
   if (!flujo.vencidos.length) L.parrafo('Todas las personas están al día.', { color: GRIS });
   else L.tabla({ head: [['Persona', 'Referencia', 'Estado', 'Vencido desde', 'Valor vencido', 'Score']], body: flujo.vencidos.map(v => [v.nombre, v.prestamo.codigo || '', C.ESTADOS[v.estado].label, v.desde ? fechaLarga(v.desde, aj) : '-', $(v.valor), personas.find(p => p.nombre === v.nombre)?.score || '']), foot: [['TOTAL', '', '', '', $(flujo.totalVencido), '']], columnStyles: { 4: { halign: 'right' } } });
+  L.pie(aj.piePdf);
+  return L.doc;
+}
+
+export async function generarInformeVentasPDF({ inf, periodo, ajustes: aj }) {
+  await cargarLibs();
+  const $ = formateador(aj), L = lienzo(aj), h = inf.hoy;
+  const mesTxt = k => new Intl.DateTimeFormat(aj.locale || 'es-CO', { month: 'long', year: 'numeric', timeZone: 'UTC' }).format(C.toDate(k + '-01'));
+  L.encabezado('INFORME DE VENTAS', [`Periodo: ${periodo}`, `Corte: ${fechaLarga(C.hoyISO(), aj)}`], [aj.prestamistaNombre || '']);
+  L.seccion('Resumen del periodo');
+  L.tabla({ body: [['Total vendido', $(inf.total.valor)], ['Unidades vendidas', String(inf.total.unidades)], ['Costo de lo vendido', $(inf.total.costo)], ['Ganancia en productos', $(inf.total.ganancia)],
+      ['Margen sobre lo vendido con costo', inf.margen == null ? 'Sin costo registrado' : `${String(inf.margen).replace('.', ',')} %`],
+      ['Ventas directas', `${$(inf.directas.valor)} (${inf.directas.documentos} venta(s))`], ['Vendido en consignación', $(inf.consignacion.valor)],
+      ['Recaudado en el periodo', `${$(h.recaudadoVentas + h.recaudadoConsig)} (directas ${$(h.recaudadoVentas)}, consignación ${$(h.recaudadoConsig)})`]],
+    theme: 'plain', styles: { fontSize: 9.5, cellPadding: 1.6 }, columnStyles: { 0: { textColor: GRIS }, 1: { halign: 'right', fontStyle: 'bold' } } });
+  if (inf.total.sinCosto) L.parrafo(`${$(inf.total.sinCosto)} corresponde a productos sin costo registrado: no se incluye en la ganancia.`, { color: GRIS });
+  L.seccion('Situación hoy');
+  L.tabla({ body: [['Por cobrar de ventas directas', $(h.porCobrarVentas)], ['Vencido en ventas directas', $(h.vencidoVentas)], ['Por cobrar de consignaciones', $(h.porCobrarConsig)], ['Vencido en consignaciones', $(h.vencidoConsig)],
+      ['Mercancía en consignación (a precio de venta)', `${$(h.consigValor)} (${h.consigUnidades} und.)`], ['Mercancía en consignación (a costo)', $(h.consigCosto)]],
+    theme: 'plain', styles: { fontSize: 9.5, cellPadding: 1.6 }, columnStyles: { 0: { textColor: GRIS }, 1: { halign: 'right', fontStyle: 'bold' } } });
+  if (inf.porMes.length) {
+    L.seccion('Ventas por mes');
+    L.tabla({ head: [['Mes', 'Directas', 'Consignación', 'Total', 'Costo', 'Ganancia']], body: inf.porMes.map(m => [mesTxt(m.mes), $(m.directas), $(m.consignacion), $(m.total), $(m.costo), $(m.ganancia)]),
+      foot: [['TOTAL', $(inf.directas.valor), $(inf.consignacion.valor), $(inf.total.valor), $(inf.total.costo), $(inf.total.ganancia)]],
+      columnStyles: { 1: { halign: 'right' }, 2: { halign: 'right' }, 3: { halign: 'right', fontStyle: 'bold' }, 4: { halign: 'right' }, 5: { halign: 'right', fontStyle: 'bold' } }, showFoot: 'lastPage' });
+  }
+  if (inf.productos.length) {
+    L.seccion('Productos vendidos');
+    L.tabla({ head: [['Producto', 'Unidades', 'Vendido', 'Ganancia']], body: inf.productos.map(x => [x.nombre, x.unidades, $(x.valor), x.sinCosto === x.valor ? 'Sin costo' : $(x.ganancia)]),
+      columnStyles: { 1: { halign: 'center' }, 2: { halign: 'right' }, 3: { halign: 'right' } } });
+  }
+  if (inf.personas.length) {
+    L.seccion('Por cliente y consignatario');
+    L.tabla({ head: [['Persona', 'Compró (directas)', 'Vendió en consignación', 'Tiene en consignación', 'Por cobrar']], body: inf.personas.map(x => [x.nombre, $(x.directas), $(x.consignacion), $(x.enConsignacion), $(x.porCobrar)]),
+      columnStyles: { 1: { halign: 'right' }, 2: { halign: 'right' }, 3: { halign: 'right' }, 4: { halign: 'right', fontStyle: 'bold' } } });
+  }
+  L.parrafo('Ventas directas: en la fecha de la venta, descontadas devoluciones y descuentos. Consignación: lo pagado como vendido por el consignatario, en la fecha del pago. Ganancia = precio menos costo del producto.', { color: GRIS });
   L.pie(aj.piePdf);
   return L.doc;
 }

@@ -287,7 +287,7 @@ export function elegirDelInventario({ excluirConsignacion = null, yaElegidos = [
       <div class="cuerpo"><div class="t1">${esc(p.nombre)}${extra}</div><div class="t2">${disponible} disponibles · ${money(p.precio)} ${chipVence(x.proximoVence, diasAlerta())} ${p.condicion === 'usado' ? '<span class="chip t-durazno">Usado</span>' : ''}${I.esComision(p) ? '<span class="chip t-lav">Comisión</span>' : ''}</div></div>
       <input type="number" class="mini" min="0" max="${Math.max(0, disponible)}" step="any" inputmode="decimal" data-sel="${esc(key)}" placeholder="0" ${disponible <= 0 ? 'disabled' : ''} aria-label="Cantidad de ${esc(p.nombre)}"></div>`;
     const ks = K.kits().filter(k => !t || [k.nombre, 'kit'].join(' ').toLowerCase().includes(t));
-    const filaKit = k => { const d = K.disponibleKit(k, info); return `<div class="fila sel-prod ${d <= 0 ? 'agotado' : ''}">${miniHTML(k.fotoId)}
+    const filaKit = k => { const d = K.disponibleKit(k, info); return `<div class="fila sel-prod ${d <= 0 ? 'agotado' : ''}">${miniHTML(K.miniKit(k))}
       <div class="cuerpo"><div class="t1">${esc(k.nombre)} <span class="chip t-rosa">Kit</span></div><div class="t2">${d} disponible(s) · ${money(k.precio)} · ${esc(K.contenidoKit(k).join(', '))}</div></div>
       <input type="number" class="mini" min="0" max="${Math.max(0, d)}" step="1" inputmode="numeric" data-sel="kit:${esc(k.id)}" placeholder="0" ${d <= 0 ? 'disabled' : ''} aria-label="Cantidad del kit ${esc(k.nombre)}"></div>`; };
     q('#selLista', box).innerHTML = (ks.length ? ks.map(filaKit).join('') : '') + (lista.length ? lista.map(x => {

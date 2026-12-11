@@ -2,7 +2,7 @@
 import * as C from './calc.js';
 import * as S from './store.js';
 import { icon } from './ui.js';
-import { $app, esc, q, qa, aj, dec, money, F, Fc, num, toast, opciones, persona, abonosDe, siguienteCodigo, prestamistas, scoreDe, chipScore, avisoUsuraHTML, enlazarUsura } from './comun.js';
+import { $app, esc, q, qa, aj, dec, money, F, Fc, num, toast, opciones, persona, abonosDe, siguienteCodigo, prestamistas, scoreDe, chipScore, avisoUsuraHTML, enlazarUsura, etiquetaCuenta } from './comun.js';
 import { editarPersona, editarCuenta, editarPrestamista } from './editores.js';
 import { crearPagare, abrirPagare, pagareDe } from './pagare-ui.js';
 
@@ -26,7 +26,7 @@ export function formPrestamo(id) {
 
   const personasOpts = () => `<option value="">Elige la persona…</option>` + S.listar('personas').sort((x, y) => x.nombre.localeCompare(y.nombre)).map(x => `<option value="${x.id}" ${x.id === p.personaId ? 'selected' : ''}>${esc(x.nombre)}</option>`).join('');
   const prestOpts = () => (prestamistas().length ? '' : `<option value="">${esc(a.prestamistaNombre || 'Yo')}</option>`) + prestamistas().map(x => `<option value="${x.id}" ${x.id === p.prestamistaId ? 'selected' : ''}>${esc(x.nombre)}</option>`).join('');
-  const cuentasOpts = () => `<option value="">Sin especificar</option>` + S.listar('cuentas').map(x => `<option value="${x.id}" ${x.id === p.cuentaId ? 'selected' : ''}>${esc(x.nombre)}</option>`).join('');
+  const cuentasOpts = () => `<option value="">Sin especificar</option>` + S.listar('cuentas').map(x => `<option value="${x.id}" ${x.id === p.cuentaId ? 'selected' : ''}>${esc(etiquetaCuenta(x))}</option>`).join('');
   const cuotasLimpias = () => p.plan.cuotas.map(c => ({ fecha: c.fecha, valor: num(c.valor) })).filter(c => c.fecha && c.valor > 0);
   const calculo = () => C.generarCronograma({ ...p, plan: { ...p.plan, cuotas: cuotasLimpias() } }, dec());
 

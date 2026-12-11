@@ -162,6 +162,23 @@ t('flujo proyectado por mes', () => {
   assert.deepEqual(f.meses.map(m => [m.mes, m.valor]), [['2026-02', 0], ['2026-03', 100000], ['2026-04', 100000]]);
 });
 
+t('flujo proyectado: separa capital, intereses y administración', () => {
+  const p = { monto: 1000000, fecha: '2026-01-01', interes: { tipo: 'mensual', tasa: 2 }, admin: { tipo: 'fijo_mensual', valor: 10000 }, mora: { activa: false },
+    plan: { tipo: 'cuotas_iguales', numCuotas: 4, periodo: 'mensual', fechaPrimeraCuota: '2026-02-01' } };
+  const cr = C.generarCronograma(p, 0);
+  const f = C.flujoProyectado([{ prestamo: p, abonos: [], nombre: 'A' }], '2026-01-15', 6);
+  assert.equal(f.totalInteres, cr.totales.interes);
+  assert.equal(f.totalAdmin, cr.totales.admin);
+  assert.equal(f.totalCapital, 1000000);
+  assert.equal(f.totalGanancia, cr.totales.interes + cr.totales.admin);
+  for (const m of f.meses) assert.equal(m.valor, m.capital + m.interes + m.admin);
+  // cuota 1 pagada en parte: lo pendiente se toma primero como capital
+  const c1 = cr.filas[0], pago = c1.interes + c1.admin + 1000;
+  const g = C.flujoProyectado([{ prestamo: p, abonos: [{ id: 'a', fecha: '2026-01-20', valor: pago }] , nombre: 'A' }], '2026-01-25', 2);
+  const feb = g.meses.find(m => m.mes === '2026-02');
+  assert.equal(feb.valor, c1.cuota - pago); assert.equal(feb.interes, 0); assert.equal(feb.admin, 0);
+});
+
 t('número a letras', () => {
   assert.equal(C.numeroALetras(1500000), 'UN MILLÓN QUINIENTOS MIL PESOS M/CTE');
   assert.equal(C.numeroALetras(2000000), 'DOS MILLONES DE PESOS M/CTE');
@@ -169,6 +186,54 @@ t('número a letras', () => {
   assert.equal(C.numeroALetras(100), 'CIEN PESOS M/CTE');
   assert.equal(C.numeroALetras(1001000), 'UN MILLÓN MIL PESOS M/CTE');
   assert.equal(C.numeroALetras(345678912), 'TRESCIENTOS CUARENTA Y CINCO MILLONES SEISCIENTOS SETENTA Y OCHO MIL NOVECIENTOS DOCE PESOS M/CTE');
+});
+
+// ---------- abonos extraordinarios ----------
+const base12 = { monto: 1000000, fecha: '2026-01-10', interes: { tipo: 'mensual', tasa: 2 }, admin: { tipo: 'ninguno' }, mora: { activa: false },
+  plan: { tipo: 'cuotas_iguales', numCuotas: 12, periodo: 'mensual', fechaPrimeraCuota: '2026-02-10' } };
+const pagarPlan = (p, extras) => {
+  // paga las 3 primeras cuotas, el abono extra, y luego exactamente lo que diga el plan recalculado
+  const c0 = C.generarCronograma(p);
+  let ab = c0.filas.slice(0, 3).map((f, i) => ({ id: 'r' + i, fecha: f.fecha, valor: f.cuota, creado: '1' }));
+  ab = [...ab, ...extras.map((x, i) => ({ id: 'x' + i, creado: '2', ...x }))];
+  const c1 = C.generarCronograma(p, 0, ab);
+  c1.filas.filter(f => f.tipo !== 'extra' && f.fecha > '2026-04-10').forEach((f, i) => ab.push({ id: 'n' + i, fecha: f.fecha, valor: f.cuota, creado: '3' }));
+  return { c1, ab };
+};
+
+t('extra: reducir plazo mantiene la cuota y termina antes', () => {
+  const { c1, ab } = pagarPlan(base12, [{ fecha: '2026-04-10', valor: 300000, extra: true, efecto: 'plazo' }]);
+  const regulares = c1.filas.filter(f => f.tipo !== 'extra');
+  assert.ok(regulares.length < 12, 'menos cuotas: ' + regulares.length);
+  assert.equal(regulares[4].cuota, 94560, 'misma cuota');
+  assert.equal(c1.totales.capital, 1000000);
+  assert.equal(c1.filas.at(-1).saldoFinal, 0);
+  const e = C.estadoCuenta(base12, ab, '2027-12-31');
+  assert.equal(e.estado, 'pagado'); assert.equal(e.totalParaSaldar, 0);
+});
+
+t('extra: reducir cuota mantiene el plazo con cuota menor', () => {
+  const { c1, ab } = pagarPlan(base12, [{ fecha: '2026-04-10', valor: 300000, extra: true, efecto: 'cuota' }]);
+  const regulares = c1.filas.filter(f => f.tipo !== 'extra');
+  assert.equal(regulares.length, 12);
+  assert.ok(regulares[5].cuota < 94560 && regulares[5].cuota > 50000, 'cuota ' + regulares[5].cuota);
+  assert.equal(c1.filas.at(-1).saldoFinal, 0);
+  assert.equal(C.estadoCuenta(base12, ab, '2027-12-31').estado, 'pagado');
+});
+
+t('extra: entre fechas cobra el interés causado hasta ese día', () => {
+  const c1 = C.generarCronograma(base12, 0, [{ fecha: '2026-02-25', valor: 210000, extra: true, efecto: 'cuota' }]);
+  const ex = c1.filas.find(f => f.tipo === 'extra');
+  assert.equal(ex.interes, Math.round((1000000 - 74560) * 0.02 * 15 / 30));
+  assert.equal(ex.capital, 210000 - ex.interes);
+  const s = C.simularExtra(base12, [], { fecha: '2026-02-25', valor: 210000, efecto: 'plazo' });
+  assert.ok(s.cuotasDespues < s.cuotasAntes && s.ahorroIntereses > 0);
+});
+
+t('extra: no altera el score ni cuenta como cuota vencida', () => {
+  const { ab } = pagarPlan({ ...base12, id: 'z' }, [{ fecha: '2026-04-10', valor: 300000, extra: true, efecto: 'plazo' }]);
+  const s = C.scorePersona([{ prestamo: base12, abonos: ab }], '2027-12-31');
+  assert.equal(s.vencidas, s.aTiempo);
 });
 
 console.log(`\n${ok} pruebas superadas`);

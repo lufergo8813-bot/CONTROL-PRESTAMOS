@@ -11,7 +11,7 @@ export function articulosInventario({ conCantidad = true, paraVendedores = false
   for (const k of K.kits()) {
     const d = K.disponibleKit(k, info);
     if (!(d > 0) || (paraVendedores && k.ocultoCatalogo)) continue;
-    out.push({ productoId: 'kit:' + k.id, esKit: true, nombre: k.nombre, precio: Number(k.precio || 0), fotoId: k.fotoId || null, usado: false, categoria: 'Kits',
+    out.push({ productoId: 'kit:' + k.id, esKit: true, nombre: k.nombre, precio: Number(k.precio || 0), fotoId: K.fotoPropiaKit(k), fotos: K.fotoPropiaKit(k) ? [] : K.fotosKit(k), usado: false, categoria: 'Kits',
       contenido: K.contenidoKit(k), tallasOrden: [], total: conCantidad ? d : null, enConsignacion: null, oculto: !!k.ocultoCatalogo, vence: '' });
   }
   for (const x of Object.values(info)) {
@@ -26,7 +26,7 @@ export function articulosInventario({ conCantidad = true, paraVendedores = false
 }
 
 /** Datos que se publican de cada producto (sin costo, propietario, comisión ni cantidades). */
-const publico = a => ({ tipo: 'catalogo', productoId: a.productoId, nombre: a.nombre, precio: a.precio, fotoId: a.fotoId, usado: a.usado, categoria: a.categoria, tallas: a.tallasOrden.map(([t]) => t), ...(a.esKit ? { esKit: true, contenido: a.contenido } : {}) });
+const publico = a => ({ tipo: 'catalogo', productoId: a.productoId, nombre: a.nombre, precio: a.precio, fotoId: a.fotoId, usado: a.usado, categoria: a.categoria, tallas: a.tallasOrden.map(([t]) => t), ...(a.esKit ? { esKit: true, contenido: a.contenido, fotos: a.fotos || [] } : {}) });
 const igual = (x, y) => JSON.stringify(x) === JSON.stringify(y);
 
 let tPub = null;

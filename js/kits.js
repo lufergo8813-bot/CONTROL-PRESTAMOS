@@ -6,6 +6,12 @@ import * as I from './inventario.js';
 export const kits = () => S.listar('kits').sort((a, b) => String(a.nombre).localeCompare(String(b.nombre)));
 export const kitDe = id => S.obtener('kits', String(id).replace(/^kit:/, ''));
 export const esClaveKit = k => String(k || '').startsWith('kit:');
+/** Foto propia del kit (la que se le subió), o null: sin foto propia se muestran las de sus artículos. */
+export const fotoPropiaKit = k => (k.fotoPropia ? k.fotoId || null : null);
+/** Fotos de los artículos del kit (hasta 4), para mostrarlas en pequeño en el mismo cuadro. */
+export const fotosKit = k => [...new Set((k.componentes || []).map(c => S.obtener('productos', c.productoId)?.fotoId).filter(Boolean))].slice(0, 4);
+/** Una foto para miniaturas: la propia o la del primer artículo que tenga. */
+export const miniKit = k => fotoPropiaKit(k) || fotosKit(k)[0] || null;
 
 /** Unidades disponibles de un componente (con su talla, si la tiene). */
 function dispComp(info, c) {
@@ -62,6 +68,6 @@ export function filasKit(kit, n, info, filas, errores) {
   comps.forEach((c, i) => {
     const propias = [];
     I.agregarFilasFEFO(info[c.productoId], Number(c.cantidad) * n, c.talla || null, propias, errores);
-    for (const f of propias) filas.push({ ...f, valorUnitario: unit[i], kitId: kit.id, kitNombre: kit.nombre, kitCant: Number(c.cantidad), kitFotoId: kit.fotoId || null, descripcion: `Kit ${kit.nombre}: ${f.descripcion}` });
+    for (const f of propias) filas.push({ ...f, valorUnitario: unit[i], kitId: kit.id, kitNombre: kit.nombre, kitCant: Number(c.cantidad), kitFotoId: fotoPropiaKit(kit), descripcion: `Kit ${kit.nombre}: ${f.descripcion}` });
   });
 }

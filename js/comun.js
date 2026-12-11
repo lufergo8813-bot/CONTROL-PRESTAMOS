@@ -31,10 +31,11 @@ export function toast(msg, err = false) {
   const t = q('#toast'); t.textContent = msg; t.className = 'toast' + (err ? ' err' : ''); t.hidden = false;
   clearTimeout(toastT); toastT = setTimeout(() => (t.hidden = true), err ? 6500 : 2800);
 }
+document.addEventListener('keydown', e => { if (e.key === 'Escape') cerrarModal(); });
 export function cerrarModal() { const m = q('#modal'); if (!m.hidden) { m.hidden = true; q('.modal-box', m).innerHTML = ''; } }
-export function modal(html, onMount, { ancho = false } = {}) {
+export function modal(html, onMount, { ancho = false, clase = '' } = {}) {
   const m = q('#modal'), box = q('.modal-box', m);
-  box.classList.toggle('ancho', !!ancho);
+  box.className = 'modal-box' + (ancho ? ' ancho' : '') + (clase ? ' ' + clase : '');
   box.innerHTML = html; m.hidden = false; box.scrollTop = 0;
   m.onclick = e => { if (e.target === m) cerrarModal(); };
   qa('[data-cerrar]', box).forEach(b => b.addEventListener('click', cerrarModal));
@@ -55,12 +56,15 @@ export const vacio = (img, texto, accion = '') => `<div class="vacio">${ilus(img
 export const opciones = (obj, sel) => Object.entries(obj).map(([k, v]) => `<option value="${k}" ${k === sel ? 'selected' : ''}>${esc(v.label || v)}</option>`).join('');
 
 // ---------- datos ----------
-export const persona = id => S.obtener('personas', id) || { nombre: 'Persona eliminada' };
+export const persona = id => S.obtener('personas', id) || { nombre: S.rol() === 'inventario' ? 'Cliente' : 'Persona eliminada' };
 export const cuenta = id => S.obtener('cuentas', id);
 export const abonosDe = id => S.listar('abonos').filter(a => a.prestamoId === id);
 export const estadoDe = (p, corte) => C.estadoCuenta(p, abonosDe(p.id), corte || C.hoyISO(), dec());
-export const pctRecuperado = (p, e) => (p.monto ? (e.capitalPagado + e.devuelto) / p.monto : 0);
+export const pctRecuperado = (p, e) => (p.monto ? (e.capitalPagado + e.devuelto) / p.monto : e.estado === 'pagado' ? 1 : 0);
 export const esCons = p => p.clase === 'consignacion';
+export const esVenta = p => p?.clase === 'venta';
+/** Nombre de la cuenta con su entidad y número, para las listas desplegables. */
+export const etiquetaCuenta = c => [c.nombre, c.banco && c.banco !== c.nombre ? c.banco : '', c.numero ? (String(c.numero).length > 4 ? 'N.º ' + c.numero : 'termina en ' + c.numero) : ''].filter(Boolean).join(' · ');
 export function siguienteCodigo(pref = 'PR') {
   const y = new Date().getFullYear();
   const max = S.listar('prestamos', { incluirBorrados: true }).map(p => (p.codigo || '').match(new RegExp(`^${pref}-${y}-(\\d+)$`))).filter(Boolean).reduce((m, r) => Math.max(m, +r[1]), 0);
