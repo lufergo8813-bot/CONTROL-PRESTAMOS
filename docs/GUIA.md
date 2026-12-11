@@ -208,6 +208,12 @@ La primera persona creada en Supabase es la **administradora**. Solo ella ve a t
 - **Plan de pagos detallado:** en la ventana del pagaré, botón *Plan de pagos detallado*: ver o descargar el PDF con el detalle de cada cuota, o enviarlo por correo al deudor. No cambia el pagaré.
 - **Retomar donde ibas:** si el iPad cierra la app al cambiar de aplicación, al volver (hasta 12 horas) abre la misma pantalla, en la misma posición, con el formulario que estabas llenando (préstamo, consignación, venta, producto, kit, persona o abono) y con la categoría o búsqueda del catálogo. Aparece el aviso *Seguimos con lo que estabas llenando* con el botón *Descartar*. Las fotos recién tomadas y la selección de artículos para un kit en el catálogo no se retoman.
 
+## Dar acceso sin entrar a Supabase (versión 2.16)
+- En **Ajustes → Usuarios → Dar acceso a una persona** escribes correo, nombre y **contraseña**; la app crea el usuario en Supabase y le da el acceso en un solo paso.
+- Si es **vendedor**, viene elegido *Crear persona nueva con este nombre y correo* (con celular opcional): queda guardada en Personas. También puedes elegir una persona que ya exista.
+- Al terminar: **1. Enviar datos por WhatsApp** (texto con la app, el proyecto, la clave pública y su correo; "Contraseña: te la envío aparte") y **2. Enviar contraseña en imagen**: elige WhatsApp en el menú de compartir y, **antes de enviar, toca el ①** para que sea de una sola vista. Puedes enviarla varias veces mientras la ventana esté abierta.
+- La contraseña no queda guardada. Para enviarla otra vez después, usa **Nueva contraseña** en la lista de Usuarios (la anterior deja de servir).
+
 ## Actualizar la app en el futuro
 
 Después de cambiar archivos, edite `VERSION` en `sw.js` (p. ej. `prestamos-v2.0.1`), suba los cambios. Los dispositivos tomarán la versión nueva al reabrir la app (a veces requiere cerrarla y abrirla dos veces).

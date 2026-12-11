@@ -450,3 +450,11 @@ body.modo-cliente .cat-card.pedir { border-color: #ddd8ef; }
 /* v2.15 · aviso al retomar un formulario después de que el sistema cerró la app */
 .retomado { position: fixed; left: 50%; top: calc(62px + env(safe-area-inset-top)); transform: translateX(-50%); z-index: 400; display: flex; align-items: center; gap: 12px; background: var(--tinta); color: #fff; padding: 10px 12px 10px 16px; border-radius: 14px; box-shadow: 0 8px 24px rgba(46, 42, 71, .25); font-weight: 600; font-size: 15px; max-width: calc(100vw - 24px); }
 .retomado button { background: rgba(255, 255, 255, .16); color: #fff; border: 0; border-radius: 10px; padding: 7px 12px; font: inherit; cursor: pointer; }
+
+/* v2.16 · enviar acceso por WhatsApp */
+.paso-wa { display: grid; gap: 6px; border: 1px solid var(--linea); border-radius: 14px; padding: 12px 14px; margin: 10px 0; }
+.paso-wa small { color: var(--suave); line-height: 1.4; }
+.paso-wa .btn { justify-self: start; }
+.ver-clave { margin: 8px 0; }
+.ver-clave summary { cursor: pointer; color: var(--suave); font-weight: 600; }
+.clave-grande { font: 800 26px ui-monospace, "SF Mono", Menlo, Consolas, monospace; letter-spacing: 1px; word-break: break-all; margin: 8px 0 0; }

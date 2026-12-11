@@ -71,6 +71,11 @@
 - Plan detallado = `generarPDF('plan')`, sin firmas; el correo usa `cuerpoCorreo('plan')`.
 - Continuidad (`js/continuidad.js`): localStorage `prestamos_continuidad_v1` con ruta, scroll, estado del catálogo y borradores; se guarda en visibilitychange/pagehide/hashchange/scroll. Solo se retoma si la app arranca sin ruta (o con la misma), el rol es el mismo y han pasado menos de 12 h. Formularios de pantalla guardan su estado `p`; los de ventana guardan estado + valores de campos y se reabren con `registrarAbridor`.
 
+## Versión 2.16
+- Edge Function `crear-usuario` (supabase/functions/crear-usuario, verify_jwt): verifica `solo_admin()` con la sesión de quien llama; crea el usuario con la service role (email confirmado) y concede el acceso con `dar_acceso` usando la misma sesión; si `dar_acceso` falla, borra el usuario recién creado. `accion: 'cambiar_clave'` solo para usuarios de `miembros` con `owner_id` = quien llama.
+- La contraseña nunca se guarda (ni en localStorage ni en Supabase como texto); la imagen se genera en el dispositivo (canvas) y se comparte con la Web Share API. "Ver una vez" lo marca la usuaria en WhatsApp: una web no puede activarlo.
+- Errores de Supabase se muestran con su mensaje, sin el JSON técnico.
+
 ## Mejoras posibles
 - Firma digital certificada (proveedor autorizado por ONAC) para fuerza ejecutiva plena.
 - Recordatorio por WhatsApp (enlace prellenado).

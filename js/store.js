@@ -159,8 +159,24 @@ async function rest(path, opts = {}) {
   const r = await fetch(`${c.url}/rest/v1/${path}`, {
     ...opts, headers: { apikey: c.key, Authorization: `Bearer ${await token()}`, 'Content-Type': 'application/json', ...(opts.headers || {}) },
   });
-  if (!r.ok) throw new Error(`Supabase ${r.status}: ${(await r.text()).slice(0, 200)}`);
+  if (!r.ok) throw new Error(await mensajeError(r));
   return r.status === 204 ? null : r.json().catch(() => null);
+}
+/** Mensaje de error entendible: el texto que manda la base de datos, sin el código técnico. */
+async function mensajeError(r) {
+  const t = await r.text().catch(() => '');
+  try { const j = JSON.parse(t); if (j?.message) return j.message; } catch { /* no es JSON */ }
+  return `Supabase ${r.status}: ${t.slice(0, 200)}`;
+}
+/** Llama una función del servidor de Supabase (Edge Function) con la sesión de este dispositivo. */
+export async function funcionServidor(nombre, body = {}) {
+  const c = syncCfg();
+  const r = await fetch(`${c.url}/functions/v1/${nombre}`, {
+    method: 'POST', headers: { apikey: c.key, Authorization: `Bearer ${await token()}`, 'Content-Type': 'application/json' }, body: JSON.stringify(body),
+  });
+  if (r.status === 404) throw new Error('Falta instalar en Supabase la función "' + nombre + '".');
+  if (!r.ok) throw new Error(await mensajeError(r));
+  return r.json().catch(() => null);
 }
 
 let enCurso = null, temporizador = null;
