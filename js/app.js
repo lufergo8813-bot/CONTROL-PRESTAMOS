@@ -117,7 +117,8 @@ function inicio() {
   const hoy = C.hoyISO(), en30 = C.addDays(hoy, 30);
   const proximos = activos.filter(x => x.e.proxima && x.e.proxima.fecha <= en30).sort((x, y) => x.e.proxima.fecha.localeCompare(y.e.proxima.fecha));
   const alertas = activos.filter(x => x.e.estado === 'en_mora' || x.e.estado === 'vencido');
-  const nombre = (a.prestamistaNombre || '').split(' ')[0];
+  // saludo: cada quien con su nombre (la socia con el nombre con que se le dio acceso); la administradora con el de Ajustes
+  const rolS = S.syncCfg().rol, nombre = ((rolS && rolS !== 'admin' ? S.syncCfg().nombre : a.prestamistaNombre) || '').split(' ')[0];
   const h = new Date().getHours();
   const u = usuraVigente();
   $app.innerHTML = `
@@ -488,7 +489,7 @@ function vistaAjustes() {
   $app.innerHTML = `<a class="volver" href="#/mas">${icon('atras')}Más</a><div class="cabecera"><div><h1>Ajustes</h1><p>Tus datos, quién presta, tasa máxima, correo, recordatorios y respaldos.</p></div></div>
   <form id="fa" data-edit>
     ${sec('persona', 'lav-cl', 'Tus datos', `<p class="muted">Encabezado de los PDF y firma de los correos.</p>
-      <label for="aNom">Tu nombre</label><input id="aNom" name="prestamistaNombre" value="${esc(a.prestamistaNombre)}">
+      <label for="aNom">Nombre de quien presta <span class="muted">(sale en pagarés y PDF)</span></label><input id="aNom" name="prestamistaNombre" value="${esc(a.prestamistaNombre)}">
       <div class="f3"><div><label for="aDoc">Documento</label><input id="aDoc" name="prestamistaDoc" value="${esc(a.prestamistaDoc)}"></div><div><label for="aTel">Teléfono</label><input id="aTel" name="prestamistaTel" value="${esc(a.prestamistaTel)}"></div><div><label for="aCiu">Ciudad</label><input id="aCiu" name="ciudad" value="${esc(a.ciudad)}" placeholder="Para el pagaré"></div></div>
       <label for="aMail">Correo de contacto en el PDF <span class="muted">(opcional)</span></label><input id="aMail" name="prestamistaEmail" type="email" value="${esc(a.prestamistaEmail)}">
       <div class="f3"><div><label for="aMon">Moneda</label><input id="aMon" name="moneda" value="${esc(a.moneda)}" maxlength="3"></div><div><label for="aLoc">Formato</label><input id="aLoc" name="locale" value="${esc(a.locale)}"></div><div><label for="aDec">Decimales</label><input id="aDec" name="decimales" type="number" min="0" max="2" value="${esc(a.decimales)}"></div></div>
@@ -534,7 +535,7 @@ function vistaAjustes() {
   ${S.rol() === 'admin' ? sec('personas', 'lav-cl', 'Usuarios y dispositivos', '<div id="usuariosCont"></div>', 'usuarios') : ''}
   ${sec('respaldo', 'mant', 'Copia de seguridad', `<p class="muted">Descarga una copia de tus datos de vez en cuando. Al importar, se combinan con los actuales; no se borra nada.</p>
     <div class="acciones"><button class="btn" id="exp">${icon('respaldo')}Descargar copia</button><label class="btn" style="margin:0">Importar copia<input type="file" id="imp" accept=".json,application/json" hidden></label></div>`)}
-  <p class="muted" style="text-align:center">Versión 2.17. En este dispositivo: ${S.listar('prestamos').length} operaciones y ${S.listar('abonos').length} movimientos.</p>`;
+  <p class="muted" style="text-align:center">Versión 2.17.1. En este dispositivo: ${S.listar('prestamos').length} operaciones y ${S.listar('abonos').length} movimientos.</p>`;
 
   if (location.hash.includes('#recordatorios')) setTimeout(() => q('#recordatorios')?.scrollIntoView(), 50);
   // Los ajustes se guardan solos al cambiar cada campo (y también con el botón).
