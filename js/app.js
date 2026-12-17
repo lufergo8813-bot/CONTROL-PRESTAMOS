@@ -19,7 +19,8 @@ import { vistaAuditoria } from './auditoria.js';
 import { dialogoCarga } from './plantilla-ui.js';
 import { formVenta, esVenta, tablaVenta, gananciaVenta } from './venta.js';
 import { vistaPropietarios } from './propietarios-ui.js';
-import { vistaVendedor, vistaCatalogo, cancelarSeleccionKit, bloqueReportes, rechazarReporte, avisoReportesInicio, avisoPedidosInicio, enlazarPedidos, personasConConsignacion } from './vendedor.js';
+import { vistaVendedor, vistaCatalogo, cancelarSeleccionKit, bloqueReportes, rechazarReporte, avisoReportesInicio, avisoPedidosInicio, enlazarPedidos, personasConConsignacion, vendedoresConocidos, guardarVendedores } from './vendedor.js';
+import { personaPrueba, crearPersonaPrueba, resumenEnsayo, borrarEnsayo, salirEnsayo } from './ensayo.js';
 import { articulosInventario, programarPublicacion } from './catalogo.js';
 import { vistaKits, armarKitDesdeCatalogo } from './kits-ui.js';
 import { programarPreciosAuto } from './precios-ui.js';
@@ -83,6 +84,7 @@ window.addEventListener('hashchange', () => {
   // salir del catálogo cancela un kit que se estaba armando
   const h = location.hash;
   if (!/catalogo|vendedor|ver-vendedor/.test(h) && (S.rol() !== 'vendedor' || /ajustes/.test(h))) cancelarSeleccionKit();
+  if (!/ver-vendedor\//.test(h)) salirEnsayo();
   cerrarModal(); pintar(); window.scrollTo(0, 0);
 });
 let renderPend;
@@ -535,7 +537,7 @@ function vistaAjustes() {
   ${S.rol() === 'admin' ? sec('personas', 'lav-cl', 'Usuarios y dispositivos', '<div id="usuariosCont"></div>', 'usuarios') : ''}
   ${sec('respaldo', 'mant', 'Copia de seguridad', `<p class="muted">Descarga una copia de tus datos de vez en cuando. Al importar, se combinan con los actuales; no se borra nada.</p>
     <div class="acciones"><button class="btn" id="exp">${icon('respaldo')}Descargar copia</button><label class="btn" style="margin:0">Importar copia<input type="file" id="imp" accept=".json,application/json" hidden></label></div>`)}
-  <p class="muted" style="text-align:center">Versión 2.17.1. En este dispositivo: ${S.listar('prestamos').length} operaciones y ${S.listar('abonos').length} movimientos.</p>`;
+  <p class="muted" style="text-align:center">Versión 2.18. En este dispositivo: ${S.listar('prestamos').length} operaciones y ${S.listar('abonos').length} movimientos.</p>`;
 
   if (location.hash.includes('#recordatorios')) setTimeout(() => q('#recordatorios')?.scrollIntoView(), 50);
   // Los ajustes se guardan solos al cambiar cada campo (y también con el botón).
@@ -611,14 +613,48 @@ function vistaAjustes() {
 }
 
 // ---------- sincronización ----------
+const horaCorta = iso => new Date(iso).toLocaleTimeString('es-CO', { hour: 'numeric', minute: '2-digit' });
 function pintarSync() {
   const b = q('#syncBtn');
   b.hidden = !S.syncActiva();
+  const ult = S.syncCfg().ultima;
+  if (S.sesionVencida()) {
+    b.className = 'sync err'; b.title = 'La sesión se cerró: toca para escribir tu contraseña'; b.textContent = 'Entrar de nuevo';
+    return;
+  }
   b.className = 'sync' + (S.syncEstado.ok === true ? ' ok' : S.syncEstado.ok === false ? ' err' : '');
-  b.title = S.syncEstado.msg;
-  b.textContent = S.syncEstado.ok === false ? 'Sin sincronizar' : S.syncEstado.ok === null ? 'Sincronizando' : 'Sincronizado';
+  b.title = S.syncEstado.msg + (ult ? ` · última vez: ${F(ult.slice(0, 10))} ${horaCorta(ult)}` : '');
+  b.textContent = S.syncEstado.ok === false ? 'Sin sincronizar' : S.syncEstado.ok === null && !ult ? 'Sincronizando'
+    : `Sincronizado${ult ? ' · ' + horaCorta(ult) : ''}`;
 }
-q('#syncBtn').onclick = () => S.sincronizar().then(() => toast('Sincronizado')).catch(e => toast(e.message, true));
+/** La sesión se cerró: volver a entrar ahí mismo, sin borrar nada. */
+function dialogoReconectar() {
+  const correo = S.correoSesion();
+  modal(`<h2>Entrar de nuevo</h2>
+    <p class="muted" style="margin-top:-6px">La sesión de este dispositivo se cerró. Escribe tu contraseña para seguir sincronizando. No se borra nada de lo que tienes aquí.</p>
+    <form id="frc" novalidate>
+      <label for="rcMail">Correo</label><input id="rcMail" type="email" autocomplete="username" autocapitalize="off" value="${esc(correo)}" ${correo ? 'readonly' : ''}>
+      <label for="rcPass">Contraseña</label><input id="rcPass" type="password" autocomplete="current-password">
+      <div class="acciones"><button class="btn pri" id="rcOk">${icon('check')}Entrar</button><button type="button" class="btn ghost" data-cerrar>Ahora no</button></div></form>`, (box, cerrar) => {
+    setTimeout(() => q('#rcPass', box).focus(), 50);
+    q('#frc', box).onsubmit = ev => {
+      ev.preventDefault();
+      const pass = q('#rcPass', box).value;
+      if (!pass) return toast('Escribe tu contraseña', true);
+      conBoton(q('#rcOk', box), async () => {
+        try { await S.reconectar(pass, q('#rcMail', box).value); }
+        catch (e) { throw new Error(/invalid login|credentials/i.test(e.message) ? 'Contraseña incorrecta. Si no la recuerdas, pídele a la administradora una nueva.' : e.message); }
+        cerrar(); pintarSync(); toast('Listo, sincronizado');
+      });
+    };
+  });
+}
+q('#syncBtn').onclick = () => {
+  if (S.sesionVencida()) return dialogoReconectar();
+  const ult = S.syncCfg().ultima;
+  if (S.syncEstado.ok === true && ult && Date.now() - new Date(ult) < 60000) return toast(`Ya está al día (sincronizado a las ${horaCorta(ult)})`);
+  S.sincronizar().then(() => { pintarSync(); toast('Sincronizado'); }).catch(e => { pintarSync(); if (S.sesionVencida()) dialogoReconectar(); else toast(e.message, true); });
+};
 
 // ---------- arranque ----------
 // Migración: si no hay "quién presta" pero sí datos propios, crear el primero.
@@ -641,25 +677,36 @@ setTimeout(() => {
 /** Elegir a qué vendedor (persona con consignaciones) ver en la vista previa. */
 async function elegirVistaVendedor() {
   const conMerc = new Map(personasConConsignacion().map(x => [x.id, x.n]));
-  const pintarLista = (vendedores, nota = '') => {
-    $app.innerHTML = `<a class="volver" href="#/mas">${icon('atras')}Más</a>
+  let ultimo = '';
+  const pintarLista = (nota = '') => {
+    const vendedores = vendedoresConocidos();
+    const html = `<a class="volver" href="#/mas">${icon('atras')}Más</a>
     <div class="cabecera"><div><h1>Ver como vendedor</h1><p>Elige un vendedor para ver su app tal como la ve: su catálogo, lo que puede pedir, sus kits y su cuenta.</p></div></div>
     ${nota ? `<p class="hint">${nota}</p>` : ''}
-    ${vendedores.length ? `<div class="lista">${vendedores.map(v => `<a class="fila" href="#/ver-vendedor/${esc(v.id)}">${avatar(v.nombre)}<div class="cuerpo"><div class="t1">${esc(v.nombre)}${v.activo === false ? ' <span class="chip bad">Sin acceso</span>' : ''}</div>
-      <div class="t2">${conMerc.get(v.id) ? `${conMerc.get(v.id)} consignación(es)` : 'Sin mercancía asignada'} · ${S.obtener('personas', v.id)?.catalogoGeneral ? 'con catálogo general' : 'sin catálogo general'}</div></div><span class="muted" style="font-size:22px">›</span></a>`).join('')}</div>`
-      : `<div class="panel">${vacio('persona', 'Todavía no tienes vendedores. Dale acceso a una persona con el rol Vendedor en Más → Usuarios.')}</div>`}`;
+    ${vendedores.length ? `<div class="lista">${vendedores.map(v => `<div class="fila"><a class="fila-enlace" href="#/ver-vendedor/${esc(v.id)}">${avatar(v.nombre)}<div class="cuerpo"><div class="t1">${esc(v.nombre)}${v.prueba ? ' <span class="chip warn">Prueba</span>' : ''}${v.activo === false ? ' <span class="chip bad">Sin acceso</span>' : ''}</div>
+      <div class="t2">${conMerc.get(v.id) ? `${conMerc.get(v.id)} consignación(es)` : 'Sin mercancía asignada'} · ${S.obtener('personas', v.id)?.catalogoGeneral ? 'con catálogo general' : 'sin catálogo general'}${v.prueba ? ' · aquí puedes hacer todo como vendedor' : ''}</div></div><span class="muted" style="font-size:22px">›</span></a>
+      ${v.prueba ? `<button class="btn sm dan" data-borrar-ensayo="${esc(v.id)}">${icon('borrar')}Borrar ensayo</button>` : ''}</div>`).join('')}</div>` : ''}
+    ${personaPrueba() ? '' : `<div class="panel ensayo-crear"><div><b>Ensayar como vendedor</b><p class="muted">Crea un vendedor de prueba para hacer el ejercicio completo: entregarle mercancía, pedir, armar kits, mostrar el catálogo y reportar ventas. Todo se guarda de verdad; al terminar, "Borrar ensayo" lo deshace y la mercancía vuelve al inventario.</p></div>
+      <button class="btn pri" id="crearPrueba">${icon('mas')}Crear vendedor de prueba</button></div>`}`;
+    if (html === ultimo) return; // misma pantalla: no repintar (evita el parpadeo)
+    ultimo = html; $app.innerHTML = html;
+    q('#crearPrueba')?.addEventListener('click', () => { const p = crearPersonaPrueba(); toast('Vendedor de prueba creado'); location.hash = '#/ver-vendedor/' + p.id; });
+    qa('[data-borrar-ensayo]').forEach(b => (b.onclick = async () => {
+      const r = resumenEnsayo(b.dataset.borrarEnsayo);
+      if (!(await confirmar(`Se borrará el vendedor de prueba con ${r.cons.length} consignación(es), ${r.reportes.length} reporte(s)/pedido(s) y ${r.abonos.length} movimiento(s). La mercancía vuelve al inventario. Esto se hace en todos tus dispositivos.`, 'Borrar ensayo'))) return;
+      borrarEnsayo(b.dataset.borrarEnsayo); toast('Ensayo borrado'); ultimo = ''; pintarLista();
+    }));
   };
-  // los vendedores son las personas con usuario de rol vendedor; también quienes ya tienen mercancía en consignación
-  const base = () => [...conMerc.keys()].map(id => ({ id, nombre: S.obtener('personas', id)?.nombre || 'Persona' }));
-  if (!S.syncActiva()) return pintarLista(base(), 'Activa la sincronización para ver también a los vendedores que aún no tienen mercancía.');
-  $app.innerHTML = `<a class="volver" href="#/mas">${icon('atras')}Más</a><p class="muted">Cargando vendedores…</p>`;
+  // primero lo que ya se conoce (sin "Cargando…"), luego se actualiza en silencio con la lista de usuarios
+  pintarLista(S.syncActiva() ? '' : 'Activa la sincronización para ver también a los vendedores que aún no tienen mercancía.');
+  if (!S.syncActiva()) return;
   try {
     const us = await S.rpc('usuarios_del_espacio');
-    const m = new Map();
-    for (const u of us) if (u.rol === 'vendedor' && u.persona_id) m.set(u.persona_id, { id: u.persona_id, nombre: S.obtener('personas', u.persona_id)?.nombre || u.nombre || u.email, activo: u.activo });
-    for (const v of base()) if (!m.has(v.id)) m.set(v.id, v);
-    if (location.hash.startsWith('#/ver-vendedor')) pintarLista([...m.values()].sort((a, b) => a.nombre.localeCompare(b.nombre)));
-  } catch (e) { pintarLista(base(), `No se pudo cargar la lista de usuarios (${esc(e.message)}); se muestran solo los que tienen mercancía.`); }
+    guardarVendedores(us.filter(u => u.rol === 'vendedor' && u.persona_id).map(u => ({ id: u.persona_id, nombre: S.obtener('personas', u.persona_id)?.nombre || u.nombre || u.email, activo: u.activo })));
+    if (location.hash.startsWith('#/ver-vendedor') && !location.hash.startsWith('#/ver-vendedor/')) pintarLista();
+  } catch (e) {
+    if (location.hash === '#/ver-vendedor') pintarLista(`Sin conexión con Supabase (${esc(e.message)}): se muestra la última lista conocida.`);
+  }
 }
 
 // ---------- CATÁLOGO (administradora y socia) ----------

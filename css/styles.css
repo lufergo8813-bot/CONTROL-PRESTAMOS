@@ -476,3 +476,11 @@ body.modo-cliente .cat-card.pedir { border-color: #ddd8ef; }
 .cat-grid button small { color: var(--suave); }
 .cat-grid button.on { background: var(--tinta); color: #fff; border-color: var(--tinta); }
 .cat-grid button.on small { color: rgba(255,255,255,.75); }
+
+/* v2.18 · vendedor de prueba */
+.fila-enlace { display: flex; align-items: center; gap: 12px; flex: 1; min-width: 0; color: inherit; text-decoration: none; }
+.preview-bar.ensayo { background: var(--durazno-t); }
+.ensayo-crear { display: flex; align-items: center; gap: 16px; flex-wrap: wrap; margin-top: 14px; }
+.ensayo-crear > div { flex: 1 1 320px; }
+.ensayo-crear p { margin: 4px 0 0; }
+.cat-propio .pierde { color: var(--rosa-t, #b3264f); font-weight: 700; }

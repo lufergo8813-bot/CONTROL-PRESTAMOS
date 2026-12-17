@@ -2,6 +2,7 @@
 import * as C from './calc.js';
 import * as S from './store.js';
 import * as Cont from './continuidad.js';
+import { personaVend, entrarEnsayo, esPrueba } from './ensayo.js';
 import { enlazarFila, botonTodas, dialogoCategorias } from './categorias-ui.js';
 import { icon, avatar } from './ui.js';
 import { inventario } from './pdf.js';
@@ -37,6 +38,17 @@ function misConsignaciones(preview) {
   return S.listar('vista_vendedor').filter(v => v.tipo === 'consignacion').map(v => ({ ...v, id: v.prestamoId, vistaId: v.id }));
 }
 /** Personas a las que se les ha entregado mercancía en consignación (para la vista previa). */
+/** Vendedores para elegir en "Ver como": última lista conocida de usuarios vendedores + quienes tienen mercancía + el de prueba. */
+const CACHE_VEND = 'prestamos_vendedores_v1';
+export const vendedoresGuardados = () => { try { return JSON.parse(localStorage.getItem(CACHE_VEND) || '[]'); } catch { return []; } };
+export const guardarVendedores = l => { try { localStorage.setItem(CACHE_VEND, JSON.stringify(l)); } catch { /* nada */ } };
+export function vendedoresConocidos() {
+  const m = new Map();
+  for (const v of vendedoresGuardados()) if (S.obtener('personas', v.id)) m.set(v.id, { ...v, nombre: S.obtener('personas', v.id).nombre || v.nombre });
+  for (const v of personasConConsignacion()) if (!m.has(v.id)) m.set(v.id, { id: v.id, nombre: v.nombre });
+  for (const p of S.listar('personas')) if (p.prueba) m.set(p.id, { id: p.id, nombre: p.nombre, prueba: true });
+  return [...m.values()].sort((a, b) => (b.prueba ? 1 : 0) - (a.prueba ? 1 : 0) || a.nombre.localeCompare(b.nombre));
+}
 export const personasConConsignacion = () => {
   const m = {};
   for (const p of S.listar('prestamos')) if (p.clase === 'consignacion') m[p.personaId] = (m[p.personaId] || 0) + 1;
@@ -60,6 +72,8 @@ let pestanaVend = 'catalogo', modoCliente = false, buscarCat = '';
 
 export function vistaVendedor(opts = {}) {
   const preview = opts.preview || null, repintar = () => vistaVendedor(opts);
+  // ensayo: con el vendedor de prueba se puede hacer todo, como él; con un vendedor real solo se mira
+  const ensayo = entrarEnsayo(preview), bloqueado = !!preview && !ensayo;
   const hoy = C.hoyISO();
   const lista = misConsignaciones(preview).map(p => {
     const movs = abonosDe(p.id), e = C.estadoCuenta(p, movs, hoy, dec()), inv = inventario(p, movs), pend = pendientesPorItem(p.id);
@@ -74,10 +88,12 @@ export function vistaVendedor(opts = {}) {
 
   $app.onclick = null;
   document.body.classList.toggle('modo-cliente', pestanaVend === 'catalogo' && modoCliente);
-  const banner = preview ? `<div class="preview-bar"><span>${icon('persona')}<b>Vista previa como ${esc(persona(preview).nombre)}</b><small>Así ve la app este vendedor. Aquí no se guardan reportes.</small></span>
-    <select id="pvPersona" aria-label="Ver como">${personasConConsignacion().map(x => `<option value="${x.id}" ${x.id === preview ? 'selected' : ''}>${esc(x.nombre)}</option>`).join('')}</select><a class="btn sm" href="#/mas">Salir</a></div>` : '';
+  const opcionesVer = vendedoresConocidos();
+  if (preview && !opcionesVer.some(x => x.id === preview)) opcionesVer.unshift({ id: preview, nombre: persona(preview).nombre });
+  const banner = preview ? `<div class="preview-bar${ensayo ? ' ensayo' : ''}"><span>${icon('persona')}<b>${ensayo ? 'Ensayo' : 'Vista previa'} como ${esc(persona(preview).nombre)}</b><small>${ensayo ? 'Aquí todo se guarda de verdad, como si lo hiciera el vendedor. Al terminar, usa "Borrar ensayo".' : 'Así ve la app este vendedor. Aquí no se guardan reportes.'}</small></span>
+    <select id="pvPersona" aria-label="Ver como">${opcionesVer.map(x => `<option value="${x.id}" ${x.id === preview ? 'selected' : ''}>${esc(x.nombre)}</option>`).join('')}</select><a class="btn sm" href="#/ver-vendedor">Salir</a></div>` : '';
   // En la vista previa, el catálogo general es el que se publicaría (calculado aquí mismo)
-  const permiso = puedeVerCatalogo(preview || S.syncCfg().persona, !!preview);
+  const permiso = puedeVerCatalogo(preview || personaVend(), !!preview);
   const generales = !permiso ? [] : preview ? (opts.generales || []) : articulosGenerales();
   if (pestanaVend === 'general') pestanaVend = 'catalogo';
   const tabs = `<div class="tabs vend-tabs" role="tablist"><button data-vtab="catalogo" class="${pestanaVend === 'catalogo' ? 'on' : ''}">${icon('caja')}Catálogo</button><button data-vtab="cuenta" class="${pestanaVend === 'cuenta' ? 'on' : ''}">${icon('dinero')}Mi cuenta</button></div>`;
@@ -85,7 +101,7 @@ export function vistaVendedor(opts = {}) {
     qa('[data-vtab]').forEach(b => (b.onclick = () => { pestanaVend = b.dataset.vtab; modoCliente = false; repintar(); }));
     q('#pvPersona')?.addEventListener('change', e => { location.hash = '#/ver-vendedor/' + e.target.value; });
   };
-  const vend = { doc: preciosDe(preview || S.syncCfg().persona), editable: !preview };
+  const vend = { doc: preciosDe(preview || personaVend()), editable: !bloqueado };
   const primer = nombre ? esc(nombre.split(' ')[0]) + ', estos' : 'Estos';
   if (pestanaVend === 'catalogo') {
     const asignados = lista.filter(x => x.e.estado !== 'pagado' || x.enPoder > 0);
@@ -97,7 +113,7 @@ export function vistaVendedor(opts = {}) {
     // armar un kit: se marcan los artículos en el catálogo y luego se completa el formulario
     const aItemKV = ({ a, cant, talla }) => ({ clave: claveSel(a), productoId: a.productoId || '', nombre: a.nombre, cantidad: cant, talla: talla || '', fotoId: a.fotoId || null, precioBase: Number(a.precio || 0) });
     const deItemKV = it => ({ a: { productoId: it.productoId, nombre: it.nombre, precio: it.precioBase, fotoId: it.fotoId }, cant: Number(it.cantidad || 1), talla: it.talla || '' });
-    const editarKV = (k, precioInicial) => KV.editarKitV(k, { arts: [...propios, ...generales], doc: preciosDe(S.syncCfg().persona), guardar: guardarPrecios, despues: repintar, precioInicial,
+    const editarKV = (k, precioInicial) => KV.editarKitV(k, { arts: [...propios, ...generales], doc: preciosDe(personaVend()), guardar: guardarPrecios, despues: repintar, precioInicial,
       desdeCatalogo: estado => { iniciarSeleccionKit({ items: estado.items.map(deItemKV), continuar: its => editarKV({ ...estado, items: its.map(aItemKV) }, estado.precio) }); pestanaVend = 'catalogo'; repintar(); window.scrollTo(0, 0); } });
     Cont.registrarAbridor('kitv', (ref, est) => est?.k && editarKV(est.k, est.precio));
     const armarDesdeCatalogo = () => { iniciarSeleccionKit({ continuar: its => editarKV({ nombre: '', items: its.map(aItemKV) }) }); repintar(); window.scrollTo(0, 0); };
@@ -106,7 +122,7 @@ export function vistaVendedor(opts = {}) {
     vistaCatalogo({ secciones: [
         { id: 'mia', titulo: modoCliente ? 'Disponible' : 'Tu mercancía', ayuda: modoCliente ? '' : 'Lo que tienes para vender ya.', arts: [...kitsListos, ...propios] },
         { id: 'pedir', titulo: modoCliente ? 'Disponible por encargo' : 'Para pedir', ayuda: modoCliente ? 'Se consigue en pocos días.' : 'No lo tienes: tócalo y pídelo.', arts: [...kitsFaltan, ...paraPedir] }],
-      pedir: a => (preview ? toast('Es una vista previa: el vendedor pide desde su propia app', true) : dialogoPedido(a)),
+      pedir: a => (bloqueado ? toast('Es una vista previa: el vendedor pide desde su propia app', true) : dialogoPedido(a)),
       banner, tabs, repintar, vend,
       armarKit: vend.editable ? armarDesdeCatalogo : null,
       kitAcciones: vend.editable ? { editar: a => editarKV(a.kitV), reportar: a => KV.reportarVentaKit(a, asignados, { despues: repintar }), pedir: a => KV.pedirFaltantes(a, generales) } : null, titulo: 'Catálogo', intro: generales.length ? `${primer} son los artículos que tienes para vender; abajo, lo que puedes pedir.` : `${primer} son los artículos que tienes para vender. Toca uno para verlo en grande.`, mostrarCantidad: true,
@@ -122,15 +138,15 @@ export function vistaVendedor(opts = {}) {
     </div>` : ''}
     ${activas.length ? activas.map(tarjeta).join('') : `<div class="panel">${vacio('billetera', lista.length ? 'No tienes mercancía pendiente. ¡Todo al día!' : 'Todavía no tienes mercancía asignada. Cuando te entreguen productos en consignación, aparecerán aquí después de sincronizar.')}</div>`}
     ${terminadas.length ? `<details class="panel" style="margin-top:14px"><summary><b>Consignaciones terminadas (${terminadas.length})</b></summary>${terminadas.map(tarjeta).join('')}</details>` : ''}
-    ${misPedidosHTML(preview)}
+    ${misPedidosHTML(preview, bloqueado)}
     <p class="hint">Lo que reportas queda <b>por confirmar</b> hasta que la administradora reciba el dinero o los productos. Solo entonces se descuenta de lo que debes.</p>`;
   pintarMinis($app); enlazar();
   $app.onclick = async e => {
     const b = e.target.closest('[data-rep]');
-    if (b && preview) return toast('Es una vista previa: el vendedor reporta desde su propia app', true);
+    if (b && bloqueado) return toast('Es una vista previa: el vendedor reporta desde su propia app', true);
     if (b) return dialogoReporte(lista.find(x => x.p.id === b.dataset.id), b.dataset.rep);
     const an = e.target.closest('[data-anular]');
-    if (an && preview) return toast('Es una vista previa: no se cambian reportes', true);
+    if (an && bloqueado) return toast('Es una vista previa: no se cambian reportes', true);
     if (an && await confirmar('Se anulará. Podrás hacerlo de nuevo si te equivocaste.', 'Anular')) { S.borrar('reportes', an.dataset.anular); toast('Anulado'); repintar(); }
   };
 }
@@ -280,14 +296,14 @@ export function precioCliente(a, doc) {
   return mg > 0 ? redondearMil(a.precio * (1 + mg / 100)) : null;
 }
 export function guardarPrecios({ precios = {}, ...resto }) {
-  const pid = S.syncCfg().persona;
+  const pid = personaVend();
   if (!pid) return toast('Tu usuario no está ligado a una persona. Pídeselo a la administradora.', true), false;
   const d = preciosDe(pid) || { id: idPrecios(pid), tipo: 'precios', personaId: pid, precios: {}, margen: 0 };
   S.guardar('reportes', { ...d, ...resto, precios: { ...(d.precios || {}), ...precios }, autor: S.syncCfg().session?.email || '' });
   return true;
 }
 function dialogoMisPrecios(repintar) {
-  const d = preciosDe(S.syncCfg().persona) || {};
+  const d = preciosDe(personaVend()) || {};
   modal(`<h2>Mis precios</h2><p class="muted" style="margin-top:-6px">Cuando muestras el catálogo a un cliente, ve tu precio. Puedes poner un precio a cada artículo (ábrelo y escríbelo) o un margen general para los que no tengan precio propio.</p>
     <form id="fmp" novalidate><label for="mpMargen">Margen general sobre lo que te cuesta (%)</label><input id="mpMargen" type="number" inputmode="decimal" min="0" step="any" value="${esc(d.margen || '')}" placeholder="Ej.: 30">
     <p class="hint">Se redondea al mil siguiente. Ej.: con 30%, algo que te cuesta $50.000 se muestra a $65.000. Déjalo vacío para mostrar lo que te cuesta.</p>
@@ -362,7 +378,7 @@ export function vistaCatalogo({ arts: artsPlanos = [], secciones = null, banner 
           ${it ? `<span class="sel-cant"><span role="button" data-selmenos="${i}" aria-label="Menos">−</span><b>${it.cant}</b><span role="button" data-selmas="${i}" aria-label="Más">+</span></span>` : ''}
           <span class="cat-foto ${fotosListas(a) ? 'con-foto' : ''}" style="--tono:${tono(a.nombre)}">${fotoArt(a)}${it ? '<span class="sel-check" aria-hidden="true">✓</span>' : ''}<span class="cat-ini">${iniciales(a.nombre)}</span>${a.esKitVend ? `<span class="cat-tag kit">${modoCliente ? 'Kit' : 'Mi kit'}</span>` : a.esKit ? '<span class="cat-tag kit">Kit</span>' : a.usado ? '<span class="cat-tag">Usado</span>' : ''}${a.esKitVend && !a.total && !modoCliente ? '<span class="cat-tag oculto">Te faltan artículos</span>' : ''}${a.oculto && !modoCliente ? '<span class="cat-tag oculto">Oculto a vendedores</span>' : ''}${mia && !modoCliente && a.total > 0 && !a.esKitVend ? `<span class="cat-tag tienes">Tienes ${a.total}</span>` : ''}${paraPedir && modoCliente ? '<span class="cat-tag encargo">Por encargo</span>' : ''}</span>
           <span class="cat-info"><span class="cat-nombre">${esc(a.nombre)}</span><span class="cat-precio">${money(visible)}${vend && !modoCliente ? '<small> te cuesta</small>' : ''}</span>
-            ${vend && !modoCliente && propio ? `<span class="cat-propio">Lo vendes a ${money(propio)}</span>` : ''}
+            ${vend && !modoCliente && propio ? `<span class="cat-propio">Vendes a ${money(propio)}${propio > a.precio ? ` · ganas ${money(propio - a.precio)}` : propio < a.precio ? ' · <b class="pierde">menos de lo que te cuesta</b>' : ''}</span>` : ''}
             ${(a.esKit || a.esKitVend) && a.contenido?.length ? `<span class="cat-disp">${esc(a.contenido.length)} artículo(s)</span>` : ''}
             ${a.tallasOrden.length ? `<span class="cat-tallas">${a.tallasOrden.map(([t]) => `<span>${esc(t)}</span>`).join('')}</span>` : ''}
             ${verCant && a.total != null && !mia ? `<span class="cat-disp">${a.total} disponible(s)${a.enConsignacion ? ` · ${a.enConsignacion} en consignación` : ''}</span>` : ''}
@@ -423,7 +439,7 @@ function verArticulo(arts, i0, { cliente, mostrarCantidad = !cliente, pedir = nu
           <div class="acciones">${a.esKitVend && kitAcciones ? `${a.total > 0 ? `<button class="btn pri" id="kvVender">${icon('dinero')}Reportar venta del kit</button>` : ''}${a.faltan?.length ? `<button class="btn ${a.total > 0 ? '' : 'pri'}" id="kvPedir">${icon('mas')}Pedir lo que falta</button>` : ''}<button class="btn" id="kvEditar">${icon('editar')}Editar</button>` : ''}${pedir && !a.esKitVend && a.__sec !== 'mia' ? `<button class="btn pri" id="artPedir">${icon('mas')}Pedir</button>` : ''}<button class="btn ${pedir ? '' : 'pri'}" id="artCompartir">${icon('correo')}Compartir</button>${arts.length > 1 ? `<span class="muted">${i + 1} de ${arts.length}</span>` : ''}</div></div>`;
       q('#artMio', box)?.addEventListener('submit', ev => {
         ev.preventDefault(); const v = Math.max(0, num(q('#artPv', box).value) || 0);
-        if (guardarPrecios({ precios: { [claveArt(a)]: v } })) { vend.doc = preciosDe(S.syncCfg().persona); toast(v && v < a.precio ? 'Guardado, pero es menor de lo que te cuesta' : v ? 'Tu precio quedó guardado' : 'Se usará tu margen general', v && v < a.precio); pintar(); repintar?.(); }
+        if (guardarPrecios({ precios: { [claveArt(a)]: v } })) { vend.doc = preciosDe(personaVend()); toast(v && v < a.precio ? 'Guardado, pero es menor de lo que te cuesta' : v ? 'Tu precio quedó guardado' : 'Se usará tu margen general', v && v < a.precio); pintar(); repintar?.(); }
       });
       if (a.fotoId) { const f = await obtenerFoto(a.fotoId); const img = q('#artImg', box); if (f && img) { img.src = f.img || f.mini; img.hidden = false; img.parentElement.classList.add('con-foto'); } }
       q('.art-cerrar', box)?.addEventListener('click', cerrar);
@@ -471,19 +487,19 @@ function dialogoPedido(a) {
       ev.preventDefault();
       const cantidad = Math.floor(num(q('#pdCant', box).value));
       if (!(cantidad > 0)) return toast('Escribe la cantidad', true);
-      S.guardar('reportes', { tipo: 'pedido', personaId: S.syncCfg().persona || '', productoId: a.productoId, nombre: a.nombre, precio: a.precio, fotoId: a.fotoId || null,
+      S.guardar('reportes', { tipo: 'pedido', personaId: personaVend() || '', productoId: a.productoId, nombre: a.nombre, precio: a.precio, fotoId: a.fotoId || null,
         talla: q('#pdTalla', box)?.value || '', cantidad, nota: q('#pdNota', box).value.trim(), estado: 'pendiente', fecha: C.hoyISO(), autor: S.syncCfg().session?.email || '' });
       cerrar(); toast('Pedido enviado. Lo verás en Mi cuenta.');
     };
   });
 }
 const chipPedido = r => r.estado === 'confirmado' ? '<span class="chip ok">Atendido</span>' : r.estado === 'rechazado' ? '<span class="chip bad">No disponible</span>' : '<span class="chip warn">Pendiente</span>';
-function misPedidosHTML(preview) {
+function misPedidosHTML(preview, bloqueado = !!preview) {
   const ps = S.listar('reportes').filter(r => r.tipo === 'pedido' && (!preview || r.personaId === preview)).sort((a, b) => String(b.creado).localeCompare(String(a.creado)));
   if (!ps.length) return '';
   return `<h2>Mis pedidos</h2><div class="lista">${ps.map(r => `<div class="fila"><div class="cuerpo"><div class="t1">${esc(r.nombre)}${r.talla ? ` · talla ${esc(r.talla)}` : ''} × ${r.cantidad}</div>
     <div class="t2">${Fc(r.fecha)}${r.nota ? ' · ' + esc(r.nota) : ''}${r.estado === 'rechazado' && r.motivo ? `<br><b>Motivo:</b> ${esc(r.motivo)}` : ''}</div></div>
-    <div class="lado">${chipPedido(r)}${r.estado === 'pendiente' && !preview ? `<button class="btn sm ghost" data-anular="${r.id}">Anular</button>` : ''}</div></div>`).join('')}</div>`;
+    <div class="lado">${chipPedido(r)}${r.estado === 'pendiente' && !bloqueado ? `<button class="btn sm ghost" data-anular="${r.id}">Anular</button>` : ''}</div></div>`).join('')}</div>`;
 }
 
 /** Tarjeta de inicio con los pedidos de vendedores (administradora y socia). */

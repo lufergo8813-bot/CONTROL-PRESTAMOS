@@ -218,6 +218,12 @@ La primera persona creada en Supabase es la **administradora**. Solo ella ve a t
 - En **Inventario** los filtros van en dos filas: arriba *Todos, Usados, De propietarios, Nuevos*; abajo las categorías, que se deslizan con el dedo o con las flechas ‹ ›, no se devuelven al principio y dejan centrada la que elegiste.
 - El botón **Categorías** (con el número de categorías) abre una ventana con todas, en cuadrícula, con buscador y la cantidad de productos de cada una. Igual en el **Catálogo**.
 
+## Ensayar como vendedor (versión 2.18)
+- **Más → Ver como vendedor → Crear vendedor de prueba.** Se abre su app en modo **Ensayo** (barra naranja): puedes pedir, poner tus precios, armar kits y, si le entregas mercancía en consignación desde Registrar, reportar ventas y confirmarlas como administradora. Todo se guarda de verdad.
+- Al terminar: **Borrar ensayo** en la misma lista. Borra la persona de prueba, sus consignaciones, reportes, pedidos y movimientos; la mercancía vuelve sola al inventario.
+- Con un vendedor real (como Sebas) sigue siendo solo **vista previa**: se mira, no se guarda nada.
+- La lista de vendedores sale de inmediato (última lista conocida) y se actualiza sin parpadear; si no hay conexión, se muestra la última conocida.
+
 ## Actualizar la app en el futuro
 
 Después de cambiar archivos, edite `VERSION` en `sw.js` (p. ej. `prestamos-v2.0.1`), suba los cambios. Los dispositivos tomarán la versión nueva al reabrir la app (a veces requiere cerrarla y abrirla dos veces).

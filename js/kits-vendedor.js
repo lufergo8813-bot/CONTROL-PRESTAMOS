@@ -2,6 +2,7 @@
 // Se guardan en su documento de precios (reportes, id pv-<persona>): el kit en `kits` y su precio al cliente en `precios['vk:<id>']`.
 import * as C from './calc.js';
 import * as S from './store.js';
+import { personaVend } from './ensayo.js';
 import * as Cont from './continuidad.js';
 import { icon } from './ui.js';
 import { esc, q, money, num, toast, modal, confirmar } from './comun.js';
@@ -144,7 +145,7 @@ export function pedirFaltantes(a, generales) {
   const no = a.faltan.filter(it => !pedibles.includes(it));
   if (!pedibles.length) return toast('Lo que falta no está en el catálogo general. Pídeselo a la administradora.', true);
   for (const it of pedibles)
-    S.guardar('reportes', { tipo: 'pedido', personaId: S.syncCfg().persona || '', productoId: it.productoId, nombre: it.nombre, precio: it.precioBase, fotoId: it.fotoId || null,
+    S.guardar('reportes', { tipo: 'pedido', personaId: personaVend() || '', productoId: it.productoId, nombre: it.nombre, precio: it.precioBase, fotoId: it.fotoId || null,
       talla: it.talla || '', cantidad: it.falta, nota: `Para mi kit "${a.kitV.nombre}"`, estado: 'pendiente', fecha: C.hoyISO(), autor: S.syncCfg().session?.email || '' });
   toast(`Pedido enviado: ${pedibles.map(it => `${it.nombre} × ${it.falta}`).join(', ')}${no.length ? `. No se pudo pedir: ${no.map(it => it.nombre).join(', ')}` : ''}`);
 }

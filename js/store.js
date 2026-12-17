@@ -146,13 +146,49 @@ export function desconectar() {
   setEstado('Sincronización desactivada', null);
 }
 
+// Renovación de la sesión (cada hora). Una sola a la vez: si varias peticiones la necesitan al mismo
+// tiempo, esperan la misma. Supabase invalida un token de renovación usado, así que dos renovaciones
+// simultáneas daban "Invalid Refresh Token: Already Used" y la sesión del dispositivo quedaba dañada.
+let renovando = null;
+const MSG_VENCIDA = 'Tu sesión se cerró. Toca "Entrar de nuevo" y escribe tu contraseña; no se pierde nada.';
+function renovar() {
+  if (renovando) return renovando;
+  const hacer = async () => {
+    const c = syncCfg(); // leer de nuevo: otra pestaña pudo haberla renovado
+    if (c.sesionVencida) throw new Error(MSG_VENCIDA);
+    if (c.session.expira - Date.now() >= 60000) return c.session;
+    const usado = c.session.refresh_token;
+    try {
+      const session = await auth(c.url, c.key, 'refresh_token', { refresh_token: usado });
+      setSyncCfg({ ...syncCfg(), session: { ...session, email: session.email || c.session.email } });
+      return syncCfg().session;
+    } catch (e) {
+      const c2 = syncCfg();
+      if (c2.session?.refresh_token !== usado && c2.session.expira - Date.now() > 60000) return c2.session; // la renovó otra pestaña
+      if (/refresh.?token|already used|not found|invalid grant|session/i.test(e.message)) {
+        setSyncCfg({ ...c2, sesionVencida: true });
+        throw new Error(MSG_VENCIDA);
+      }
+      throw e; // sin internet u otro problema: se reintenta después
+    }
+  };
+  renovando = (navigator.locks?.request ? navigator.locks.request('prestamos-renovar-sesion', hacer) : hacer()).finally(() => { renovando = null; });
+  return renovando;
+}
 async function token() {
   const c = syncCfg();
-  if (c.session.expira - Date.now() < 60000) {
-    c.session = await auth(c.url, c.key, 'refresh_token', { refresh_token: c.session.refresh_token });
-    setSyncCfg(c);
-  }
+  if (c.sesionVencida) throw new Error(MSG_VENCIDA);
+  if (c.session.expira - Date.now() < 60000) return (await renovar()).access_token;
   return c.session.access_token;
+}
+export const sesionVencida = () => !!syncCfg().sesionVencida;
+export const correoSesion = () => syncCfg().session?.email || '';
+/** Volver a entrar con la contraseña cuando la sesión se cerró. No borra ni cambia los datos del dispositivo. */
+export async function reconectar(password, email) {
+  const c = syncCfg();
+  const session = await auth(c.url, c.key, 'password', { email: (email || c.session?.email || '').trim(), password });
+  setSyncCfg({ ...syncCfg(), session, sesionVencida: false });
+  return sincronizar();
 }
 async function rest(path, opts = {}) {
   const c = syncCfg();

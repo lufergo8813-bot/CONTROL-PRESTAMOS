@@ -80,6 +80,16 @@
 - `js/categorias-ui.js`: `enlazarFila` (flechas, rueda, arrastre, conserva posición, centra la elegida) compartida por catálogo e inventario; `dialogoCategorias` con cuadrícula, buscador y conteos.
 - Inventario: clase (usado/comisión/nuevo) separada de categoría; "Todos" limpia ambos.
 
+## Versión 2.17.1 – 2.17.2
+- Saludo de Inicio: la administradora usa `prestamistaNombre`; los demás, `syncCfg().nombre` (nombre de `miembros`).
+- Renovación de sesión de una sola vez (`renovar()` con promesa compartida + `navigator.locks` entre pestañas). Si Supabase rechaza el token de renovación, `sesionVencida` y ventana "Entrar de nuevo" (password grant), sin borrar datos locales.
+- Botón de sincronización con la hora de la última vez; si fue hace menos de 1 minuto, solo avisa "Ya está al día".
+
+## Versión 2.18
+- `js/ensayo.js`: persona con `prueba: true`; `personaVend()` reemplaza a `syncCfg().persona` en las acciones del vendedor, así la vista previa de la persona de prueba actúa como ella. Vista previa de vendedores reales sigue bloqueada.
+- `borrarEnsayo`: borra (soft delete, sincronizado) abonos, reportes, pagarés, envíos y consignaciones de la persona de prueba y la persona; el inventario se recalcula de las consignaciones.
+- Lista de vendedores en caché local (`prestamos_vendedores_v1`); se pinta primero lo conocido y solo se repinta si cambia.
+
 ## Mejoras posibles
 - Firma digital certificada (proveedor autorizado por ONAC) para fuerza ejecutiva plena.
 - Recordatorio por WhatsApp (enlace prellenado).
