@@ -48,7 +48,7 @@ export function dialogoCategorias({ cats, activa = '', elegir, etiquetaTodas = '
   const plural = n => `${n} ${unidad}${n === 1 ? '' : 's'}`;
   modal(`<h2>Categorías</h2>
     <div class="buscar" style="margin-bottom:10px">${icon('buscar')}<input id="dcBus" type="search" placeholder="Buscar categoría" autocomplete="off"></div>
-    <div class="cat-grid" id="dcGrid">
+    <div class="dc-grid" id="dcGrid">
       <button type="button" class="${!activa ? 'on' : ''}" data-dc=""><b>${esc(etiquetaTodas)}</b><small>${plural(total)}</small></button>
       ${cats.map(([c, n]) => `<button type="button" class="${activa === c ? 'on' : ''}" data-dc="${esc(c)}"><b>${esc(c)}</b><small>${plural(n)}</small></button>`).join('')}
     </div>
@@ -63,6 +63,6 @@ export function dialogoCategorias({ cats, activa = '', elegir, etiquetaTodas = '
       cerrar(); elegir(b.dataset.dc);
     };
     // la elegida a la vista
-    box.querySelector('.cat-grid .on')?.scrollIntoView({ block: 'nearest' });
+    box.querySelector('.dc-grid .on')?.scrollIntoView({ block: 'nearest' });
   });
 }
