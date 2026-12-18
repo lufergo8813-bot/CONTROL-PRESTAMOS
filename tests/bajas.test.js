@@ -1,0 +1,17 @@
+import * as I from '../js/inventario.js';
+let ok = 0; const eq = (a, b, m) => { if (JSON.stringify(a) !== JSON.stringify(b)) { console.error('FALLA', m, a, b); process.exit(1); } ok++; };
+const prod = { id: 'P', lotes: [{ id: 'L1', cantidad: 3, vence: '2027-01-01' }, { id: 'L2', cantidad: 5, vence: '2027-06-01' }], bajas: [] };
+let info = I.existencias([prod], [], () => [])['P'];
+eq(info.disponible, 8, 'disponible inicial');
+const { filas, faltante } = I.filasBaja(info, 4);
+eq(faltante, 0, 'sin faltante'); eq(filas.map(f => [f.loteId, f.cantidad]), [['L1', 3], ['L2', 1]], 'FEFO');
+prod.bajas = filas.map((f, i) => ({ id: 'b' + i, fecha: '2026-12-18', motivo: 'regalo', costoUnit: 10000, ...f }));
+info = I.existencias([prod], [], () => [])['P'];
+eq([info.disponible, info.deBaja], [4, 4], 'baja descuenta');
+eq(I.filasBaja(info, 5).faltante, 1, 'no deja bajar más de lo disponible');
+prod.bajas[1].deshecha = true;
+eq(I.existencias([prod], [], () => [])['P'].disponible, 5, 'deshacer devuelve');
+const r = I.resumenBajas(I.bajasEntre([prod], '2026-12-01', '2026-12-31'));
+eq([r.unidades, r.valor, r.porMotivo.regalo.valor], [3, 30000, 30000], 'resumen');
+eq(I.bajasEntre([prod], '2026-11-01', '2026-11-30').length, 0, 'fuera de periodo');
+console.log(`${ok} pruebas de bajas correctas`);

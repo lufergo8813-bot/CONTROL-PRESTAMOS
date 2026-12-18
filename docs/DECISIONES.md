@@ -90,6 +90,10 @@
 - `borrarEnsayo`: borra (soft delete, sincronizado) abonos, reportes, pagarés, envíos y consignaciones de la persona de prueba y la persona; el inventario se recalcula de las consignaciones.
 - Lista de vendedores en caché local (`prestamos_vendedores_v1`); se pinta primero lo conocido y solo se repinta si cambia.
 
+## Versión 2.18.1 – 2.19
+- 2.18.1: la ventana de categorías usaba la clase `.cat-grid` del catálogo (max-height + overflow) y convertía el catálogo en una caja con scroll propio; ahora `.dc-grid`.
+- 2.19: bajas guardadas dentro del producto (`bajas[]`: grupo, fecha, motivo, para, nota, loteId, cantidad, costoUnit, por, deshecha) para no crear colección nueva en Supabase. `existencias` las resta del disponible (`deBaja`). Deshacer marca `deshecha` (no se borra: trazabilidad).
+
 ## Mejoras posibles
 - Firma digital certificada (proveedor autorizado por ONAC) para fuerza ejecutiva plena.
 - Recordatorio por WhatsApp (enlace prellenado).

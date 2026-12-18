@@ -7,7 +7,7 @@ import { informeVentas, rangoPeriodo, PERIODOS_VENTAS } from './informe-ventas.j
 import { enviarCorreo, plantilla } from './email.js';
 import { verPorVencer, diasAlerta } from './inventario-ui.js';
 import { infoInventario } from './excel.js';
-import { porVencer, valorBodega } from './inventario.js';
+import { porVencer, valorBodega, bajasEntre, resumenBajas, MOTIVOS_BAJA } from './inventario.js';
 import { $app, esc, q, aj, dec, money, F, mesTexto, persona, abonosDe, scoreDe, chipScore, chip, conBoton, toast, modal } from './comun.js';
 
 const compacto = v => '$' + new Intl.NumberFormat('es-CO', { notation: 'compact', maximumFractionDigits: 1 }).format(v);
@@ -118,6 +118,11 @@ function vistaVentas(repintar) {
     ${r.productos.length ? `<h2>Productos más vendidos</h2><div class="panel"><div class="tabla"><table><thead><tr><th>Producto</th><th class="num">Unidades</th><th class="num">Vendido</th><th class="num">Ganancia</th></tr></thead><tbody>
       ${r.productos.slice(0, 10).map(x => `<tr><td>${esc(x.nombre)}</td><td class="num">${x.unidades}</td><td class="num">${money(x.valor)}</td><td class="num">${x.sinCosto === x.valor ? '<span class="muted">sin costo</span>' : money(x.ganancia)}</td></tr>`).join('')}</tbody></table></div>
       ${r.productos.length > 10 ? `<p class="hint">Se muestran los 10 primeros de ${r.productos.length}. El PDF trae la lista completa.</p>` : ''}</div>` : ''}
+    ${(() => { const bj = bajasEntre(S.listar('productos'), r.desde, r.hasta), rb = resumenBajas(bj); return bj.length ? `<h2>Bajas de inventario</h2>
+      <div class="panel"><div class="tabla"><table><thead><tr><th>Motivo</th><th class="num">Unidades</th><th class="num">Valor a costo</th></tr></thead><tbody>
+      ${Object.entries(MOTIVOS_BAJA).filter(([k]) => rb.porMotivo[k]).map(([k, v]) => `<tr><td>${v}</td><td class="num">${rb.porMotivo[k].unidades}</td><td class="num">${money(rb.porMotivo[k].valor)}</td></tr>`).join('')}</tbody>
+      <tfoot><tr><td>Total</td><td class="num">${rb.unidades}</td><td class="num">${money(rb.valor)}</td></tr></tfoot></table></div>
+      <p class="hint" style="margin:8px 0 0">Mercancía que salió sin venderse (uso personal, regalos, daños y pérdidas). No cuenta como venta ni resta de la ganancia de ventas.${rb.sinCosto ? ` ${rb.sinCosto} und. no tenían costo registrado.` : ''}</p></div>` : ''; })()}
     ${r.personas.length ? `<h2>Por cliente y consignatario</h2><div class="lista">${r.personas.map(x => `<div class="fila"><div class="cuerpo"><div class="t1">${esc(x.nombre)}</div>
       <div class="t2">${[x.directas ? `Compró ${money(x.directas)}` : '', x.consignacion ? `Vendió en consignación ${money(x.consignacion)}` : '', x.enConsignacion ? `Tiene en consignación ${money(x.enConsignacion)}` : ''].filter(Boolean).join(' · ') || 'Sin ventas en el periodo'}</div></div>
       <div class="lado">${money(x.porCobrar)}<small>por cobrar</small></div></div>`).join('')}</div>` : ''}

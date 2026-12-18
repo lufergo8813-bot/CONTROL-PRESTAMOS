@@ -67,7 +67,7 @@ export function vistaInventario() {
       </div>
       ${vb.sinCosto || vb.sinPrecio ? `<div class="alerta">El valor de la bodega está incompleto: ${vb.sinCosto} producto(s) con existencias no tienen costo${vb.sinPrecio ? ` y ${vb.sinPrecio} no tienen precio de venta` : ''}. <button class="btn sm pri" id="completarValores" style="margin-top:8px">${icon('editar')}${S.rol() === 'inventario' ? 'Completar costos' : 'Completar costos y precios'}</button></div>` : ''}
       ${vb.comisionUnidades ? `<p class="hint">Además hay ${vb.comisionUnidades} und. de propietarios por comisión (${money(vb.comisionPrecio)} a precio de venta, incluidas arriba). No son tu inversión: no cuentan en el valor a costo.</p>` : ''}
-      ${S.rol() === 'inventario' ? '' : `<div class="acciones"><button class="btn pri" id="recibir">${icon('mas')}Recibir de un propietario</button><a class="btn" href="#/propietarios">${icon('personas')}Propietarios</a><a class="btn" href="#/catalogo">${icon('caja')}Ver catálogo</a><a class="btn" href="#/kits">${icon('mas')}Kits</a><button class="btn" id="preciosPct">${icon('dinero')}Precios con %</button></div>`}
+      ${S.rol() === 'inventario' ? '' : `<div class="acciones"><button class="btn pri" id="recibir">${icon('mas')}Recibir de un propietario</button><a class="btn" href="#/propietarios">${icon('personas')}Propietarios</a><a class="btn" href="#/catalogo">${icon('caja')}Ver catálogo</a><a class="btn" href="#/kits">${icon('mas')}Kits</a><button class="btn" id="preciosPct">${icon('dinero')}Precios con %</button><button class="btn" id="verBajas">${icon('atras')}Bajas</button></div>`}
       <div class="acciones"><button class="btn" id="excel">${icon('respaldo')}Excel del inventario</button><button class="btn" id="carga">${icon('mas')}Cargar en bloque (plantilla)</button><a class="btn" href="#/auditoria">${icon('check')}Auditoría</a></div>
       <div class="fila-campo" style="margin-top:6px"><div class="buscar">${icon('buscar')}<input id="bInv" type="search" placeholder="Buscar por nombre, referencia o código" value="${esc(filtroInv.texto)}"></div><button class="btn" id="scanBuscar" aria-label="Escanear">${icon('barras')}</button></div>
       <div class="filtros filtros-tipo"><button data-cat="" class="${!filtroInv.categoria && !filtroInv.soloAlerta && !filtroInv.clase ? 'on' : ''}">Todos</button>${Object.entries(FILTROS_CLASE).map(([k, v]) => `<button data-clase="${k}" class="${filtroInv.clase === k ? 'on' : ''}">${v}</button>`).join('')}${filtroInv.soloAlerta ? '<button class="on" data-alerta>Por vencer ✕</button>' : ''}</div>
@@ -86,7 +86,8 @@ export function vistaInventario() {
       if (p) editarProducto(p, pintar);
       else if (await confirmar(`No hay ningún producto con el código ${c}. ¿Crear uno nuevo con ese código?`, 'Crear producto')) editarProducto({ codigoBarras: c }, pintar);
     };
-    qa('[data-cat]').forEach(b => (b.onclick = () => { filtroInv.categoria = ''; filtroInv.soloAlerta = false; filtroInv.clase = ''; filaInv.scroll = 0; pintar(); }));
+    q('#verBajas')?.addEventListener('click', () => historialBajas(pintar));
+  qa('[data-cat]').forEach(b => (b.onclick = () => { filtroInv.categoria = ''; filtroInv.soloAlerta = false; filtroInv.clase = ''; filaInv.scroll = 0; pintar(); }));
     const elegirCat = c => { filtroInv.categoria = c; filtroInv.soloAlerta = false; filaInv.centrar = true; pintar(); };
     enlazarFila(q('#invCats'), q('#invIzq'), q('#invDer'), filaInv);
     q('#invCats')?.addEventListener('click', e => { const b = e.target.closest('[data-invcat]'); if (b && !filaInv.arrastrado) elegirCat(b.dataset.invcat); });
@@ -177,7 +178,7 @@ export function editarProducto(prod, despues) {
     <div id="lotes"></div>
     <button type="button" class="btn sm" id="addLote">${icon('mas')}Agregar lote / entrada</button>
     ${info?.lotes.some(l => l.personas.length) ? `<h3 style="margin:16px 0 4px">Dónde está</h3><ul class="muted">${info.lotes.flatMap(l => l.personas.map(x => `<li>${x.cantidad} und. con ${esc(persona(x.personaId).nombre)} (${esc(x.codigo)})${l.lote ? ', lote ' + esc(l.lote) : ''}</li>`)).join('')}</ul>` : ''}
-    <div class="acciones"><button class="btn pri">${icon('check')}Guardar producto</button>${p.id ? `<button type="button" class="btn dan" id="prDel">${icon('borrar')}Eliminar</button>` : ''}<button type="button" class="btn ghost" data-cerrar>Cancelar</button></div></form>`, (box, cerrar) => {
+    <div class="acciones"><button class="btn pri">${icon('check')}Guardar producto</button>${p.id && puedeBaja() && (info?.disponible || 0) > 0 && !I.esComision(p) ? `<button type="button" class="btn" id="prBaja">${icon('atras')}Dar de baja</button>` : ''}${p.id ? `<button type="button" class="btn dan" id="prDel">${icon('borrar')}Eliminar</button>` : ''}<button type="button" class="btn ghost" data-cerrar>Cancelar</button></div></form>`, (box, cerrar) => {
     Cont.borrador('producto:' + (p.id || 'nuevo'), () => ({ p }), { el: q('#fprod', box), modal: true, tipo: 'producto', ref: p.id || null, campos: true });
     const f = q('#fprod', box);
     pintarMinis(box);
@@ -249,6 +250,7 @@ export function editarProducto(prod, despues) {
       } catch (err) { toast(err.message, true); }
     }));
     q('#fotoQuitar', box)?.addEventListener('click', () => { quitarFoto = true; fotoNueva = null; q('#fotoCaja', box).innerHTML = `<span class="sin-foto">${icon('caja')}<small>Sin foto</small></span>`; });
+    q('#prBaja', box)?.addEventListener('click', () => { cerrar(); dialogoBaja(p.id, despues); });
     q('#prDel', box)?.addEventListener('click', async () => {
       if ((info?.enConsignacion || 0) > 0) return toast('No se puede eliminar: tiene unidades en consignación', true);
       cerrar();
@@ -486,3 +488,80 @@ export function recibirDePropietario(previo, despues) {
   }, { ancho: true });
 }
 
+
+// ---------- Bajas de inventario (v2.19) ----------
+const puedeBaja = () => ['admin', 'socio'].includes(S.rol());
+const quienSoy = () => S.syncCfg().nombre || (S.rol() === 'admin' ? (aj().prestamistaNombre || 'Administradora') : S.syncCfg().session?.email) || '';
+
+/** Dar de baja unidades de un producto: uso personal, regalo, dañado/vencido o pérdida. Sale de bodega por lotes (vence primero, sale primero). */
+export function dialogoBaja(productoId, despues) {
+  const prod = S.obtener('productos', productoId), info = infoInventario()[productoId];
+  if (!prod || !info) return toast('No se encontró el producto', true);
+  if (I.esComision(prod)) return toast('Es mercancía de un propietario: regístrala como venta directa para liquidarle', true);
+  const tallas = I.tallasDisponibles(info), costoU = Number(I.costoEnPesos(prod)) || 0;
+  modal(`<h2>Dar de baja</h2>
+    <p class="muted" style="margin-top:-6px">${esc(prod.nombre)} · ${info.disponible} disponible(s) en bodega. Sale del inventario sin venderse y queda en el historial.</p>
+    <form id="fbaja" novalidate>
+      <label>Motivo</label>
+      <div class="opciones">${Object.entries(I.MOTIVOS_BAJA).map(([k, v], i) => `<label class="opcion"><input type="radio" name="motivo" value="${k}" ${i === 0 ? 'checked' : ''}><span><b>${v}</b></span></label>`).join('')}</div>
+      <div id="bjPara" hidden><label for="bjQuien">¿A quién se lo regalas? <span class="muted">(opcional)</span></label><input id="bjQuien" name="para" placeholder="Ej.: mi mamá"></div>
+      ${tallas.length > 1 || (tallas[0] && tallas[0].talla) ? `<label for="bjTalla">Talla</label><select id="bjTalla" name="talla">${tallas.map(t => `<option value="${esc(t.talla)}">${esc(t.talla || 'Sin talla')} (${t.disponible})</option>`).join('')}</select>` : ''}
+      <label for="bjCant">Cantidad</label><input id="bjCant" name="cantidad" type="number" inputmode="numeric" min="1" step="1" value="1">
+      <label for="bjFecha">Fecha</label><input id="bjFecha" name="fecha" type="date" value="${new Date().toLocaleDateString('en-CA')}">
+      <label for="bjNota">Nota <span class="muted">(opcional)</span></label><input id="bjNota" name="nota">
+      <p class="hint" id="bjValor"></p>
+      <div class="acciones"><button class="btn pri" id="bjOk">${icon('check')}Dar de baja</button><button type="button" class="btn ghost" data-cerrar>Cancelar</button></div>
+    </form>`, (box, cerrar) => {
+    const f = q('#fbaja', box);
+    const act = () => {
+      q('#bjPara', box).hidden = f.motivo.value !== 'regalo';
+      const n = Math.max(0, Math.floor(num(f.cantidad.value)));
+      q('#bjValor', box).innerHTML = costoU ? `Valor a costo: <b>${money(n * costoU)}</b> (${money(costoU)} c/u).` : 'Este producto no tiene costo registrado: la baja queda con valor $0.';
+    };
+    f.addEventListener('input', act); f.addEventListener('change', act); act();
+    f.onsubmit = ev => {
+      ev.preventDefault();
+      const n = Math.floor(num(f.cantidad.value));
+      if (!(n > 0)) return toast('Escribe cuántas unidades', true);
+      const talla = f.talla ? f.talla.value : null;
+      const fres = infoInventario()[productoId]; // recalcular por si algo cambió
+      const { filas, faltante } = I.filasBaja(fres, n, talla);
+      if (faltante > 0) return toast(`Solo hay ${n - faltante} disponible(s)${talla ? ' en esa talla' : ''} en bodega`, true);
+      const creado = new Date().toISOString(), actual = S.obtener('productos', productoId), grupo = 'bg' + Math.random().toString(36).slice(2, 10);
+      const nuevas = filas.map(x => ({ id: 'bj' + Math.random().toString(36).slice(2, 10), grupo, fecha: f.fecha.value || creado.slice(0, 10), creado, motivo: f.motivo.value, para: f.motivo.value === 'regalo' ? f.para.value.trim() : '',
+        nota: f.nota.value.trim(), loteId: x.loteId, lote: x.lote || '', talla: x.talla || '', cantidad: x.cantidad, costoUnit: costoU, por: quienSoy() }));
+      S.guardar('productos', { ...actual, bajas: [...(actual.bajas || []), ...nuevas] });
+      cerrar(); toast(`${n} unidad(es) dadas de baja: ${I.MOTIVOS_BAJA[f.motivo.value].toLowerCase()}`);
+      despues ? despues() : render();
+    };
+  });
+}
+
+/** Historial de bajas con totales por motivo y opción de deshacer. */
+export function historialBajas(repintar) {
+  const pintarH = () => {
+    const filasB = I.bajasEntre(S.listar('productos'), '0000-01-01', '9999-12-31', { incluirDeshechas: true });
+    // una baja de varias unidades puede salir de varios lotes: se muestra y se deshace como una sola
+    const porGrupo = new Map();
+    for (const b of filasB) { const k = b.producto.id + '|' + (b.grupo || b.id); const g = porGrupo.get(k); if (g) { g.cantidad += Number(b.cantidad || 0); g.valor += b.valor; } else porGrupo.set(k, { ...b, clave: k, cantidad: Number(b.cantidad || 0) }); }
+    const todas = [...porGrupo.values()];
+    const vig = todas.filter(b => !b.deshecha), r = I.resumenBajas(vig);
+    return `<h2>Bajas de inventario</h2>
+      <p class="muted" style="margin-top:-6px">Mercancía que salió sin venderse. Para dar de baja, abre el producto y toca "Dar de baja".</p>
+      ${vig.length ? `<div class="mosaico" style="margin-top:0">${Object.entries(I.MOTIVOS_BAJA).filter(([k]) => r.porMotivo[k]).map(([k, v]) => `<div class="tile t-lav"><div class="et">${v}</div><div class="val">${money(r.porMotivo[k].valor)}</div><small>${r.porMotivo[k].unidades} und. a costo</small></div>`).join('')}</div>` : ''}
+      <div class="lista" style="box-shadow:none;padding:0">${todas.length ? todas.map(b => `<div class="fila${b.deshecha ? ' tachada' : ''}"><div class="cuerpo"><div class="t1">${esc(b.producto.nombre)} · ${b.cantidad} und.${b.talla ? ' · talla ' + esc(b.talla) : ''}</div>
+        <div class="t2">${F(b.fecha)} · ${I.MOTIVOS_BAJA[b.motivo] || esc(b.motivo)}${b.para ? ' para ' + esc(b.para) : ''}${b.por ? ' · ' + esc(b.por) : ''} · ${money(b.valor)}${b.nota ? '<br>' + esc(b.nota) : ''}${b.deshecha ? '<br><b>Deshecha</b>' : ''}</div></div>
+        ${!b.deshecha && puedeBaja() ? `<button class="btn sm ghost" data-deshacer="${esc(b.clave)}">Deshacer</button>` : ''}</div>`).join('') : '<div class="fila"><div class="cuerpo t2">Todavía no hay bajas.</div></div>'}</div>
+      <div class="acciones"><button class="btn ghost" data-cerrar>Cerrar</button></div>`;
+  };
+  modal(pintarH(), function enlazar(box) {
+    qa('[data-deshacer]', box).forEach(btn => (btn.onclick = async () => {
+      const [pid, bid] = btn.dataset.deshacer.split('|');
+      if (!(await confirmar('Las unidades vuelven a la bodega y la baja queda marcada como deshecha.', 'Deshacer baja'))) return historialBajas(repintar);
+      const pr = S.obtener('productos', pid);
+      S.guardar('productos', { ...pr, bajas: (pr.bajas || []).map(b => ((b.grupo || b.id) === bid ? { ...b, deshecha: true, deshechaEl: new Date().toISOString(), deshechaPor: quienSoy() } : b)) });
+      toast('Baja deshecha: las unidades volvieron a la bodega');
+      historialBajas(repintar); repintar?.();
+    }));
+  });
+}

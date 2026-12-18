@@ -224,6 +224,12 @@ La primera persona creada en Supabase es la **administradora**. Solo ella ve a t
 - Con un vendedor real (como Sebas) sigue siendo solo **vista previa**: se mira, no se guarda nada.
 - La lista de vendedores sale de inmediato (última lista conocida) y se actualiza sin parpadear; si no hay conexión, se muestra la última conocida.
 
+## Dar de baja mercancía (versión 2.19)
+- Abre el producto en **Inventario** y toca **Dar de baja**. Eliges el motivo (*Uso personal*, *Regalo* —con a quién, opcional—, *Dañado o vencido*, *Pérdida o robo*), la cantidad, la fecha y una nota. Sale de bodega por lotes (lo que vence primero) y muestra su valor a costo.
+- Solo tú y tu socia pueden dar de baja. La mercancía de propietarios no se da de baja: se registra como venta directa para liquidarles.
+- **Inventario → Bajas**: historial con totales por motivo y **Deshacer** (las unidades vuelven a la bodega y la baja queda tachada).
+- **Informes → Ventas**: tabla *Bajas de inventario* del periodo, por motivo, con unidades y valor a costo. No cuenta como venta.
+
 ## Actualizar la app en el futuro
 
 Después de cambiar archivos, edite `VERSION` en `sw.js` (p. ej. `prestamos-v2.0.1`), suba los cambios. Los dispositivos tomarán la versión nueva al reabrir la app (a veces requiere cerrarla y abrirla dos veces).

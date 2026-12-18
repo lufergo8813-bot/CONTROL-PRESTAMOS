@@ -484,3 +484,4 @@ body.modo-cliente .cat-card.pedir { border-color: #ddd8ef; }
 .ensayo-crear > div { flex: 1 1 320px; }
 .ensayo-crear p { margin: 4px 0 0; }
 .cat-propio .pierde { color: var(--rosa-t, #b3264f); font-weight: 700; }
+.fila.tachada { opacity: .55; } .fila.tachada .t1 { text-decoration: line-through; }

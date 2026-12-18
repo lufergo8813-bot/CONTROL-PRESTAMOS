@@ -18,7 +18,8 @@ export const uidLote = () => 'L' + Date.now().toString(36) + Math.random().toStr
  */
 export function existencias(productos, consignaciones, movimientosDe, { excluirConsignacion = null } = {}) {
   const porLote = {};
-  for (const pr of productos) for (const l of pr.lotes || []) porLote[l.id] = { entregado: 0, devuelto: 0, vendido: 0, ventaDirecta: 0, devVenta: 0, personas: [] };
+  for (const pr of productos) for (const l of pr.lotes || []) porLote[l.id] = { entregado: 0, devuelto: 0, vendido: 0, ventaDirecta: 0, devVenta: 0, baja: 0, personas: [] };
+  for (const pr of productos) for (const b of pr.bajas || []) if (!b.deshecha && porLote[b.loteId]) porLote[b.loteId].baja += Number(b.cantidad || 0);
   for (const c of consignaciones) {
     if (c.deleted || c.id === excluirConsignacion) continue;
     const items = c.productos || [];
@@ -49,11 +50,11 @@ export function existencias(productos, consignaciones, movimientosDe, { excluirC
       const ingresado = Number(l.cantidad || 0);
       const vendidoDirecto = x.ventaDirecta - x.devVenta;
       return { ...l, ingresado, entregado: x.entregado, devuelto: x.devuelto, vendido: x.vendido, vendidoDirecto,
-        enConsignacion: x.entregado - x.devuelto - x.vendido, disponible: ingresado - x.entregado + x.devuelto - vendidoDirecto, personas: x.personas };
+        enConsignacion: x.entregado - x.devuelto - x.vendido, deBaja: x.baja, disponible: ingresado - x.entregado + x.devuelto - vendidoDirecto - x.baja, personas: x.personas };
     }).sort((a, b) => (a.vence || '9999').localeCompare(b.vence || '9999'));
     const sum = k => lotes.reduce((s, l) => s + l[k], 0);
     const conStock = lotes.filter(l => l.disponible > 0 || l.enConsignacion > 0);
-    resultado[pr.id] = { producto: pr, lotes, ingresado: sum('ingresado'), disponible: sum('disponible'), enConsignacion: sum('enConsignacion'), vendido: sum('vendido'), vendidoDirecto: sum('vendidoDirecto'),
+    resultado[pr.id] = { producto: pr, lotes, ingresado: sum('ingresado'), disponible: sum('disponible'), enConsignacion: sum('enConsignacion'), vendido: sum('vendido'), vendidoDirecto: sum('vendidoDirecto'), deBaja: sum('deBaja'),
       proximoVence: conStock.map(l => l.vence).filter(Boolean).sort()[0] || null };
   }
   return resultado;
@@ -224,4 +225,39 @@ export function agregarFilasFEFO(x, n, talla, filas, errores) {
 /** Descuenta de la información de existencias las filas ya elegidas (para no tomar dos veces el mismo lote). */
 export function descontarFilas(info, filas) {
   for (const f of filas) { const x = info[f.productoId]; const l = x?.lotes.find(l => l.id === f.loteId); if (l) { l.disponible -= Number(f.cantidad || 0); x.disponible -= Number(f.cantidad || 0); } }
+}
+
+// ---------- Bajas de inventario (v2.19): mercancía que sale sin venderse ----------
+export const MOTIVOS_BAJA = { personal: 'Uso personal', regalo: 'Regalo', danado: 'Dañado o vencido', perdida: 'Pérdida o robo' };
+
+/** Filas de baja (por lote, FEFO) para un producto. Devuelve { filas, faltante }. */
+export function filasBaja(infoProducto, cantidad, talla = null) {
+  const { asignacion, faltante } = asignarFEFO(infoProducto, cantidad, talla);
+  return { filas: asignacion.map(a => ({ loteId: a.loteId, lote: a.lote, talla: a.talla, cantidad: a.cantidad })), faltante };
+}
+
+/** Todas las bajas vigentes (no deshechas) entre desde y hasta (fechas ISO, incluidas), con su valor a costo. */
+export function bajasEntre(productos, desde = '0000-01-01', hasta = '9999-12-31', { incluirDeshechas = false } = {}) {
+  const out = [];
+  for (const p of productos) {
+    if (p.deleted) continue;
+    for (const b of p.bajas || []) {
+      if (b.deshecha && !incluirDeshechas) continue;
+      const f = String(b.fecha || '').slice(0, 10);
+      if (f < desde || f > hasta) continue;
+      out.push({ ...b, producto: p, valor: Number(b.cantidad || 0) * Number(b.costoUnit || 0) });
+    }
+  }
+  return out.sort((a, b) => String(b.fecha).localeCompare(String(a.fecha)) || String(b.creado || '').localeCompare(String(a.creado || '')));
+}
+
+/** Totales por motivo: { motivo: { unidades, valor } } y total. */
+export function resumenBajas(bajas) {
+  const r = { porMotivo: {}, unidades: 0, valor: 0, sinCosto: 0 };
+  for (const b of bajas) {
+    const m = (r.porMotivo[b.motivo] ||= { unidades: 0, valor: 0 });
+    m.unidades += Number(b.cantidad || 0); m.valor += b.valor; r.unidades += Number(b.cantidad || 0); r.valor += b.valor;
+    if (!(Number(b.costoUnit) > 0)) r.sinCosto += Number(b.cantidad || 0);
+  }
+  return r;
 }
