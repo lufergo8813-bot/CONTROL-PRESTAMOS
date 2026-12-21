@@ -485,3 +485,11 @@ body.modo-cliente .cat-card.pedir { border-color: #ddd8ef; }
 .ensayo-crear p { margin: 4px 0 0; }
 .cat-propio .pierde { color: var(--rosa-t, #b3264f); font-weight: 700; }
 .fila.tachada { opacity: .55; } .fila.tachada .t1 { text-decoration: line-through; }
+
+/* v2.20 · precio a varios productos */
+.fila-sel { position: relative; }
+.fila-sel .caja-sel { flex: 0 0 auto; width: 26px; height: 26px; border-radius: 8px; border: 2px solid var(--linea); display: grid; place-items: center; font-weight: 900; color: #fff; background: #fff; }
+.fila-sel.on { background: var(--lav-cl); }
+.fila-sel.on .caja-sel { background: var(--lav-osc); border-color: var(--lav-osc); }
+.fila-sel.no-sel { opacity: .5; }
+.sel-info { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; justify-content: space-between; }

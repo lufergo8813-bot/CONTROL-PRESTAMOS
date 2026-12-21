@@ -292,7 +292,9 @@ export function precioCliente(a, doc) {
   if (!doc) return null;
   const v = Number(doc.precios?.[claveArt(a)] || 0);
   if (v > 0) return v;
-  const mg = Number(doc.margen || 0);
+  // orden: precio propio del artículo > % de su categoría > % general
+  const mc = Number(doc.margenCat?.[(a.categoria || '').trim()] || 0);
+  const mg = mc > 0 ? mc : Number(doc.margen || 0);
   return mg > 0 ? redondearMil(a.precio * (1 + mg / 100)) : null;
 }
 export function guardarPrecios({ precios = {}, ...resto }) {
@@ -302,14 +304,22 @@ export function guardarPrecios({ precios = {}, ...resto }) {
   S.guardar('reportes', { ...d, ...resto, precios: { ...(d.precios || {}), ...precios }, autor: S.syncCfg().session?.email || '' });
   return true;
 }
-function dialogoMisPrecios(repintar) {
-  const d = preciosDe(personaVend()) || {};
-  modal(`<h2>Mis precios</h2><p class="muted" style="margin-top:-6px">Cuando muestras el catálogo a un cliente, ve tu precio. Puedes poner un precio a cada artículo (ábrelo y escríbelo) o un margen general para los que no tengan precio propio.</p>
-    <form id="fmp" novalidate><label for="mpMargen">Margen general sobre lo que te cuesta (%)</label><input id="mpMargen" type="number" inputmode="decimal" min="0" step="any" value="${esc(d.margen || '')}" placeholder="Ej.: 30">
+function dialogoMisPrecios(repintar, cats = []) {
+  const d = preciosDe(personaVend()) || {}, mc = d.margenCat || {};
+  const lista = [...new Set([...cats, ...Object.keys(mc)])].filter(Boolean).sort((a, b) => a.localeCompare(b));
+  modal(`<h2>Mis precios</h2><p class="muted" style="margin-top:-6px">Cuando muestras el catálogo a un cliente, ve tu precio. Se usa en este orden: el precio que le pongas a un artículo (ábrelo y escríbelo), luego el % de su categoría y, si no hay, tu % general.</p>
+    <form id="fmp" novalidate><label for="mpMargen">% general sobre lo que te cuesta</label><input id="mpMargen" type="number" inputmode="decimal" min="0" step="any" value="${esc(d.margen || '')}" placeholder="Ej.: 30">
     <p class="hint">Se redondea al mil siguiente. Ej.: con 30%, algo que te cuesta $50.000 se muestra a $65.000. Déjalo vacío para mostrar lo que te cuesta.</p>
+    ${lista.length ? `<label>% por categoría <span class="muted">(opcional; vacío = usa el general)</span></label>
+    <div class="tabla"><table><tbody>${lista.map(c => `<tr><td>${esc(c)}</td><td class="num" style="width:120px"><input type="number" inputmode="decimal" min="0" step="any" data-mcat="${esc(c)}" value="${esc(mc[c] || '')}" placeholder="${esc(d.margen || '')}" aria-label="% para ${esc(c)}"></td></tr>`).join('')}</tbody></table></div>` : ''}
     <p class="hint">Tu administradora también ve tus precios.</p>
     <div class="acciones"><button class="btn pri">${icon('check')}Guardar</button><button type="button" class="btn ghost" data-cerrar>Cancelar</button></div></form>`, (box, cerrar) => {
-    q('#fmp', box).onsubmit = ev => { ev.preventDefault(); if (guardarPrecios({ margen: Math.max(0, num(q('#mpMargen', box).value) || 0) })) { cerrar(); toast('Precios guardados'); repintar(); } };
+    q('#fmp', box).onsubmit = ev => {
+      ev.preventDefault();
+      const margenCat = {};
+      qa('[data-mcat]', box).forEach(inp => { const v = Math.max(0, num(inp.value) || 0); if (v > 0) margenCat[inp.dataset.mcat] = v; });
+      if (guardarPrecios({ margen: Math.max(0, num(q('#mpMargen', box).value) || 0), margenCat })) { cerrar(); toast('Precios guardados'); repintar(); }
+    };
   });
 }
 
@@ -390,7 +400,7 @@ export function vistaCatalogo({ arts: artsPlanos = [], secciones = null, banner 
     cats: cats.map(c => [c, todos.filter(a => a.categoria === c).length]), activa: catFiltro, unidad: 'artículo',
     elegir: c => { catFiltro = c; verElegida = true; repintar(); },
   }));
-  q('#misPrecios')?.addEventListener('click', () => dialogoMisPrecios(repintar));
+  q('#misPrecios')?.addEventListener('click', () => dialogoMisPrecios(repintar, cats));
   q('#armarKit')?.addEventListener('click', () => armarKit());
   q('#selCancelar')?.addEventListener('click', () => { selKit = null; repintar(); });
   q('#selContinuar')?.addEventListener('click', () => { const s0 = selKit; selKit = null; const y = window.scrollY; repintar(); window.scrollTo(0, y); s0.continuar([...s0.items.values()]); });

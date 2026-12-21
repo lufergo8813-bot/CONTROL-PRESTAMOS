@@ -13,8 +13,10 @@ import { formConsignacion, tablaInventario, dialogoMovimiento } from './consigna
 import { editarPersona, editarCuenta, editarPrestamista } from './editores.js';
 import { abrirPagare, pagareDe, chipPagare, verificarPagares } from './pagare-ui.js';
 import { vistaInformes } from './informes.js';
-import { vistaInventario, verPorVencer, diasAlerta } from './inventario-ui.js';
+import { vistaInventario, verPorVencer, diasAlerta , cancelarSelPrecio } from './inventario-ui.js';
 import { seccionUsuarios, ROLES } from './usuarios-ui.js';
+import { seccionAvisos, vistaCobros } from './avisos-ui.js';
+import { programarAvisos } from './avisos.js';
 import { vistaAuditoria } from './auditoria.js';
 import { dialogoCarga } from './plantilla-ui.js';
 import { formVenta, esVenta, tablaVenta, gananciaVenta } from './venta.js';
@@ -65,7 +67,7 @@ function elegirNuevo() {
 }
 
 const rutas = { '': inicio, cartera, prestamos: cartera, nuevo: () => formPrestamo(), 'nueva-consignacion': () => formConsignacion(), 'nueva-venta': () => formVenta(), editar: id => { const x = S.obtener('prestamos', id) || {}; return esCons(x) ? formConsignacion(id) : esVenta(x) ? formVenta(id) : formPrestamo(id); },
-  prestamo: detalle, personas, cuentas, ajustes: vistaAjustes, mas, informes: vistaInformes, inventario: vistaInventario, propietarios: () => vistaPropietarios(), 'ver-vendedor': id => (id ? vistaVendedor({ preview: id, generales: articulosInventario({ conCantidad: false, paraVendedores: true }) }) : elegirVistaVendedor()), catalogo: () => vistaCatalogoAdmin(), kits: () => (['admin', 'socio'].includes(S.rol()) ? vistaKits() : vistaInventario()), auditoria: vistaAuditoria, vendedor: () => vistaVendedor() };
+  prestamo: detalle, personas, cuentas, ajustes: vistaAjustes, mas, informes: vistaInformes, cobros: vistaCobros, inventario: vistaInventario, propietarios: () => vistaPropietarios(), 'ver-vendedor': id => (id ? vistaVendedor({ preview: id, generales: articulosInventario({ conCantidad: false, paraVendedores: true }) }) : elegirVistaVendedor()), catalogo: () => vistaCatalogoAdmin(), kits: () => (['admin', 'socio'].includes(S.rol()) ? vistaKits() : vistaInventario()), auditoria: vistaAuditoria, vendedor: () => vistaVendedor() };
 function pintar() {
   let [r, id] = location.hash.replace(/^#\/?/, '').split('#')[0].split('/');
   $app.onclick = null;
@@ -85,11 +87,12 @@ window.addEventListener('hashchange', () => {
   const h = location.hash;
   if (!/catalogo|vendedor|ver-vendedor/.test(h) && (S.rol() !== 'vendedor' || /ajustes/.test(h))) cancelarSeleccionKit();
   if (!/ver-vendedor\//.test(h)) salirEnsayo();
+  if (!/inventario/.test(h)) cancelarSelPrecio();
   cerrarModal(); pintar(); window.scrollTo(0, 0);
 });
 let renderPend;
 S.onChange(() => {
-  aplicarUsura(); pintarSync(); programarAgenda(); programarPublicacion(); programarPreciosAuto();
+  aplicarUsura(); pintarSync(); programarAgenda(); programarPublicacion(); programarPreciosAuto(); programarAvisos();
   clearTimeout(renderPend);
   renderPend = setTimeout(() => { if (!q('[data-edit]') && q('#modal').hidden && !document.body.classList.contains('modo-cliente')) pintar(); }, 200);
 });
@@ -463,7 +466,7 @@ function cuentas() {
 }
 
 function mas() {
-  const tiles = [['#/catalogo', 'caja', 't-rosa', 'Catálogo', 'Toda la mercancía disponible con fotos grandes, para mostrar a clientes'], ['#/inventario', 'lista', 't-durazno', 'Inventario de mercancía', 'Productos con foto, lotes, vencimientos y Excel'], ['#/auditoria', 'check', 't-menta', 'Auditoría de inventario', 'Muestra aleatoria AQL, conteo físico e historial'], ['#/informes', 'calendario', 't-cielo', 'Informes', 'Flujo de caja y personas en mora'], ['#/ver-vendedor', 'persona', 't-rosa', 'Ver como vendedor', 'Catálogo y cuenta tal como los ve cada vendedor'], ['#/ajustes', 'ajustes', 't-lav', 'Ajustes', 'Tus datos, quién presta, tasa de usura, correo'], ['#/cuentas', 'banco', 't-menta', 'Mis cuentas', 'Bancos, billeteras y efectivo'], ['#/ajustes#recordatorios', 'correo', 't-mant', 'Recordatorios', 'Envío automático antes de cada pago']];
+  const tiles = [['#/cobros', 'alerta', 't-durazno', 'Cobros de hoy', 'Quién paga hoy, quién está en mora y lo que viene'], ['#/catalogo', 'caja', 't-rosa', 'Catálogo', 'Toda la mercancía disponible con fotos grandes, para mostrar a clientes'], ['#/inventario', 'lista', 't-durazno', 'Inventario de mercancía', 'Productos con foto, lotes, vencimientos y Excel'], ['#/auditoria', 'check', 't-menta', 'Auditoría de inventario', 'Muestra aleatoria AQL, conteo físico e historial'], ['#/informes', 'calendario', 't-cielo', 'Informes', 'Flujo de caja y personas en mora'], ['#/ver-vendedor', 'persona', 't-rosa', 'Ver como vendedor', 'Catálogo y cuenta tal como los ve cada vendedor'], ['#/ajustes', 'ajustes', 't-lav', 'Ajustes', 'Tus datos, quién presta, tasa de usura, correo'], ['#/cuentas', 'banco', 't-menta', 'Mis cuentas', 'Bancos, billeteras y efectivo'], ['#/ajustes#recordatorios', 'correo', 't-mant', 'Recordatorios', 'Envío automático antes de cada pago']];
   $app.innerHTML = `<div class="cabecera"><div><h1>Más</h1></div></div><div class="opciones">${tiles.map(([h, ic, t, ti, de]) => `<a class="opcion" href="${h}"><span class="ic ${t}">${icon(ic)}</span><span><b>${ti}</b><small>${de}</small></span></a>`).join('')}</div>`;
 }
 
@@ -535,9 +538,10 @@ function vistaAjustes() {
       <div class="f2"><div><label for="sMail">Tu correo de usuario</label><input id="sMail" name="email" type="email" required></div><div><label for="sPass">Contraseña</label><input id="sPass" name="password" type="password" required></div></div>
       <div class="acciones"><button class="btn pri" id="con">${icon('nube')}Conectar y sincronizar</button></div></form>`)}
   ${S.rol() === 'admin' ? sec('personas', 'lav-cl', 'Usuarios y dispositivos', '<div id="usuariosCont"></div>', 'usuarios') : ''}
+  ${S.syncActiva() && ['admin', 'socio'].includes(S.rol()) ? sec('alerta', 'durazno', 'Avisos de cobros en el celular', '<div id="avisosCont"></div>', 'avisos') : ''}
   ${sec('respaldo', 'mant', 'Copia de seguridad', `<p class="muted">Descarga una copia de tus datos de vez en cuando. Al importar, se combinan con los actuales; no se borra nada.</p>
     <div class="acciones"><button class="btn" id="exp">${icon('respaldo')}Descargar copia</button><label class="btn" style="margin:0">Importar copia<input type="file" id="imp" accept=".json,application/json" hidden></label></div>`)}
-  <p class="muted" style="text-align:center">Versión 2.19. En este dispositivo: ${S.listar('prestamos').length} operaciones y ${S.listar('abonos').length} movimientos.</p>`;
+  <p class="muted" style="text-align:center">Versión 2.21. En este dispositivo: ${S.listar('prestamos').length} operaciones y ${S.listar('abonos').length} movimientos.</p>`;
 
   if (location.hash.includes('#recordatorios')) setTimeout(() => q('#recordatorios')?.scrollIntoView(), 50);
   // Los ajustes se guardan solos al cambiar cada campo (y también con el botón).
@@ -602,6 +606,7 @@ function vistaAjustes() {
   q('#syncYa')?.addEventListener('click', ev => conBoton(ev.currentTarget, async () => { await S.sincronizar(); toast('Sincronizado'); pintar(); }));
   q('#desc')?.addEventListener('click', async () => { if (await confirmar('Tus datos se quedan en este dispositivo, pero dejará de sincronizar.', 'Desconectar')) { S.desconectar(); pintar(); } });
   if (q('#usuariosCont')) seccionUsuarios(q('#usuariosCont'), pintar);
+  if (q('#avisosCont')) seccionAvisos(q('#avisosCont'));
   q('#exp').onclick = () => {
     const blob = new Blob([S.exportarJSON()], { type: 'application/json' });
     const a2 = document.createElement('a'); a2.href = URL.createObjectURL(blob); a2.download = `respaldo_prestamos_${C.hoyISO()}.json`; a2.click();
@@ -666,6 +671,7 @@ pintarSync();
 // iPad: al volver a la app después de que el sistema la cerró, retomar donde iba (hasta 12 horas)
 Cont.iniciar({ rol: () => S.rol() });
 pintar();
+programarAvisos();
 Cont.despuesDePintar();
 setTimeout(() => {
   sincronizarAgenda().catch(e => console.warn('Agenda:', e.message));

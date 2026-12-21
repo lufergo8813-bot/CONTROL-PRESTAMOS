@@ -29,6 +29,8 @@ const categorias = () => [...new Set(S.listar('productos').map(p => p.categoria)
 
 let filtroInv = { texto: '', categoria: '', soloAlerta: false, clase: '' };
 const filaInv = { scroll: 0, centrar: false, arrastrado: false }; // posición de la fila de categorías
+export const cancelarSelPrecio = () => { selPrecio = null; document.querySelector('.barra-precio')?.remove(); };
+let selPrecio = null; // v2.20: Set de productos marcados para cambiarles el precio en grupo (null = no se está seleccionando)
 const FILTROS_CLASE = { usado: 'Usados', comision: 'De propietarios', nuevo: 'Nuevos' };
 const pasaClase = p => !filtroInv.clase || (filtroInv.clase === 'comision' ? I.esComision(p) : (p.condicion || 'nuevo') === filtroInv.clase);
 /** Chips de clasificación y tallas de un producto. */
@@ -67,14 +69,16 @@ export function vistaInventario() {
       </div>
       ${vb.sinCosto || vb.sinPrecio ? `<div class="alerta">El valor de la bodega está incompleto: ${vb.sinCosto} producto(s) con existencias no tienen costo${vb.sinPrecio ? ` y ${vb.sinPrecio} no tienen precio de venta` : ''}. <button class="btn sm pri" id="completarValores" style="margin-top:8px">${icon('editar')}${S.rol() === 'inventario' ? 'Completar costos' : 'Completar costos y precios'}</button></div>` : ''}
       ${vb.comisionUnidades ? `<p class="hint">Además hay ${vb.comisionUnidades} und. de propietarios por comisión (${money(vb.comisionPrecio)} a precio de venta, incluidas arriba). No son tu inversión: no cuentan en el valor a costo.</p>` : ''}
-      ${S.rol() === 'inventario' ? '' : `<div class="acciones"><button class="btn pri" id="recibir">${icon('mas')}Recibir de un propietario</button><a class="btn" href="#/propietarios">${icon('personas')}Propietarios</a><a class="btn" href="#/catalogo">${icon('caja')}Ver catálogo</a><a class="btn" href="#/kits">${icon('mas')}Kits</a><button class="btn" id="preciosPct">${icon('dinero')}Precios con %</button><button class="btn" id="verBajas">${icon('atras')}Bajas</button></div>`}
+      ${S.rol() === 'inventario' ? '' : `<div class="acciones"><button class="btn pri" id="recibir">${icon('mas')}Recibir de un propietario</button><a class="btn" href="#/propietarios">${icon('personas')}Propietarios</a><a class="btn" href="#/catalogo">${icon('caja')}Ver catálogo</a><a class="btn" href="#/kits">${icon('mas')}Kits</a><button class="btn" id="selPrecioBtn">${icon('check')}Cambiar precio a varios</button><button class="btn" id="preciosPct">${icon('dinero')}Precios con %</button><button class="btn" id="verBajas">${icon('atras')}Bajas</button></div>`}
       <div class="acciones"><button class="btn" id="excel">${icon('respaldo')}Excel del inventario</button><button class="btn" id="carga">${icon('mas')}Cargar en bloque (plantilla)</button><a class="btn" href="#/auditoria">${icon('check')}Auditoría</a></div>
       <div class="fila-campo" style="margin-top:6px"><div class="buscar">${icon('buscar')}<input id="bInv" type="search" placeholder="Buscar por nombre, referencia o código" value="${esc(filtroInv.texto)}"></div><button class="btn" id="scanBuscar" aria-label="Escanear">${icon('barras')}</button></div>
       <div class="filtros filtros-tipo"><button data-cat="" class="${!filtroInv.categoria && !filtroInv.soloAlerta && !filtroInv.clase ? 'on' : ''}">Todos</button>${Object.entries(FILTROS_CLASE).map(([k, v]) => `<button data-clase="${k}" class="${filtroInv.clase === k ? 'on' : ''}">${v}</button>`).join('')}${filtroInv.soloAlerta ? '<button class="on" data-alerta>Por vencer ✕</button>' : ''}</div>
       ${cats.length ? `<div class="cat-barra">${botonTodas('invCatTodas', cats.length)}<div class="cat-cats-wrap"><button type="button" class="cat-flecha izq" id="invIzq" aria-label="Ver categorías anteriores" hidden>‹</button><div class="filtros cat-cats" id="invCats"><button data-invcat="" class="${!filtroInv.categoria ? 'on' : ''}">Todas las categorías</button>${cats.map(([c]) => `<button data-invcat="${esc(c)}" class="${filtroInv.categoria === c ? 'on' : ''}">${esc(c)}</button>`).join('')}</div><button type="button" class="cat-flecha der" id="invDer" aria-label="Ver más categorías" hidden>›</button></div></div>` : ''}
-      ${lista.length ? `<div class="lista">${lista.map(x => { const { producto: p, disponible, enConsignacion, proximoVence } = x; return `<button class="fila fila-btn" data-prod="${p.id}">${miniHTML(p.fotoId)}
+      ${selPrecio ? (() => { const marcables = lista.filter(x => !I.esComision(x.producto)); const todosMarcados = marcables.length && marcables.every(x => selPrecio.has(x.producto.id)); return `<div class="info sel-info"><b>Marca los productos</b> a los que quieres cambiar el precio de venta. Usa la búsqueda y las categorías para encontrarlos.
+        ${marcables.length ? `<button class="btn sm" id="selVisibles">${todosMarcados ? 'Quitar' : 'Marcar'} los ${marcables.length} que se ven</button>` : ''}</div>`; })() : ''}
+      ${lista.length ? `<div class="lista">${lista.map(x => { const { producto: p, disponible, enConsignacion, proximoVence } = x; const prop = I.esComision(p), mar = selPrecio?.has(p.id); return `<button class="fila fila-btn${selPrecio ? ' fila-sel' + (mar ? ' on' : '') + (prop ? ' no-sel' : '') : ''}" data-prod="${p.id}">${selPrecio ? `<span class="caja-sel" aria-hidden="true">${mar ? '✓' : ''}</span>` : ''}${miniHTML(p.fotoId)}
           <div class="cuerpo"><div class="t1">${esc(p.nombre)}</div><div class="t2">${esc([p.referencia, p.categoria].filter(Boolean).join(' · '))} ${chipVence(proximoVence, dias)} ${chipsClase(p, x)}</div></div>
-          <div class="lado">${disponible} und.<small>${enConsignacion ? enConsignacion + ' en consignación' : money(p.precio)}</small></div></button>`; }).join('')}</div>`
+          <div class="lado">${selPrecio ? `${money(p.precio)}<small>${prop ? 'de propietario' : disponible + ' und.'}</small>` : `${disponible} und.<small>${enConsignacion ? enConsignacion + ' en consignación' : money(p.precio)}</small>`}</div></button>`; }).join('')}</div>`
         : `<div class="panel">${vacio('billetera', S.listar('productos').length ? 'No hay productos con este filtro.' : 'Registra tus productos con foto, precio y lotes. Luego los eliges al entregar mercancía en consignación.', `<button class="btn pri" id="nuevoProd2">${icon('mas')}Agregar producto</button>`)}</div>`}`;
     pintarMinis($app);
     q('#nuevoProd').onclick = () => editarProducto(null, pintar);
@@ -100,7 +104,31 @@ export function vistaInventario() {
     q('#preciosPct')?.addEventListener('click', () => dialogoPrecios(pintar));
     q('#excel').onclick = () => dialogoExcel();
     q('#carga').onclick = () => dialogoCarga(pintar);
-    $app.onclick = e => { const b = e.target.closest('[data-prod]'); if (b) editarProducto(S.obtener('productos', b.dataset.prod), pintar); };
+    $app.onclick = e => {
+      const b = e.target.closest('[data-prod]'); if (!b) return;
+      if (!selPrecio) return editarProducto(S.obtener('productos', b.dataset.prod), pintar);
+      const pr = S.obtener('productos', b.dataset.prod);
+      if (I.esComision(pr)) return toast('Es de un propietario: su precio se cambia abriéndolo, fuera de la selección', true);
+      selPrecio.has(pr.id) ? selPrecio.delete(pr.id) : selPrecio.add(pr.id);
+      const y = window.scrollY; pintar(); window.scrollTo(0, y);
+    };
+    q('#selPrecioBtn')?.addEventListener('click', () => { selPrecio = new Set(); pintar(); });
+    q('#selVisibles')?.addEventListener('click', () => {
+      const marcables = lista.filter(x => !I.esComision(x.producto)).map(x => x.producto.id);
+      const todos = marcables.every(id => selPrecio.has(id));
+      marcables.forEach(id => (todos ? selPrecio.delete(id) : selPrecio.add(id)));
+      const y = window.scrollY; pintar(); window.scrollTo(0, y);
+    });
+    document.querySelector('.barra-precio')?.remove();
+    if (selPrecio) {
+      const bar = document.createElement('div');
+      bar.className = 'barra-kit barra-precio';
+      bar.innerHTML = `<div><b>${selPrecio.size} marcado(s)</b><br><small>${selPrecio.size ? 'Toca "Poner precio" para todos' : 'Toca los productos para marcarlos'}</small></div>
+        <button class="btn ghost sm" id="selCancelarP">Cancelar</button><button class="btn pri sm" id="selPoner" ${selPrecio.size ? '' : 'disabled'}>${icon('dinero')}Poner precio</button>`;
+      document.body.appendChild(bar);
+      q('#selCancelarP').onclick = () => { selPrecio = null; pintar(); };
+      q('#selPoner').onclick = () => dialogoPrecioGrupo([...selPrecio], () => { selPrecio = null; pintar(); });
+    }
   };
   pintar();
 }
@@ -563,5 +591,33 @@ export function historialBajas(repintar) {
       toast('Baja deshecha: las unidades volvieron a la bodega');
       historialBajas(repintar); repintar?.();
     }));
+  });
+}
+
+// ---------- Precio para varios productos a la vez (v2.20) ----------
+/** Un mismo precio de venta para todos los productos marcados. Queda fijo (deja de ajustarse con el % automático). */
+function dialogoPrecioGrupo(ids, despues) {
+  const prods = ids.map(id => S.obtener('productos', id)).filter(Boolean);
+  const nombres = prods.slice(0, 6).map(p => esc(p.nombre)).join(', ') + (prods.length > 6 ? ` y ${prods.length - 6} más` : '');
+  modal(`<h2>Poner precio a ${prods.length} producto(s)</h2>
+    <p class="muted" style="margin-top:-6px">${nombres}</p>
+    <form id="fpg" novalidate>
+      <label for="pgPrecio">Precio de venta para todos</label><input id="pgPrecio" type="number" inputmode="decimal" min="0" step="any" placeholder="Ej.: 35000">
+      <p class="hint" id="pgAviso">Queda fijo: deja de ajustarse con el % automático, igual que cuando lo cambias a mano.</p>
+      <div class="acciones"><button class="btn pri" id="pgOk">${icon('check')}Poner precio</button><button type="button" class="btn ghost" data-cerrar>Volver</button></div></form>`, (box, cerrar) => {
+    const inp = q('#pgPrecio', box);
+    inp.oninput = () => {
+      const v = num(inp.value), bajo = v > 0 ? prods.filter(p => Number(I.costoEnPesos(p)) > 0 && v < Number(I.costoEnPesos(p))) : [];
+      q('#pgAviso', box).innerHTML = (bajo.length ? `<b>Ojo:</b> ${bajo.length} quedarían por debajo de su costo (${bajo.slice(0, 3).map(p => esc(p.nombre)).join(', ')}${bajo.length > 3 ? '…' : ''}). ` : '') + 'Queda fijo: deja de ajustarse con el % automático, igual que cuando lo cambias a mano.';
+    };
+    setTimeout(() => inp.focus(), 50);
+    q('#fpg', box).onsubmit = ev => {
+      ev.preventDefault();
+      const v = num(inp.value);
+      if (!(v > 0)) return toast('Escribe el precio', true);
+      S.guardarLote('productos', prods.map(p => ({ ...S.obtener('productos', p.id), precio: v, precioAuto: false })));
+      cerrar(); toast(`Precio ${money(v)} puesto a ${prods.length} producto(s)`);
+      despues?.();
+    };
   });
 }

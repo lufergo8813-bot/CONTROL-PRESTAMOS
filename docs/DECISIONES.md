@@ -94,6 +94,10 @@
 - 2.18.1: la ventana de categorías usaba la clase `.cat-grid` del catálogo (max-height + overflow) y convertía el catálogo en una caja con scroll propio; ahora `.dc-grid`.
 - 2.19: bajas guardadas dentro del producto (`bajas[]`: grupo, fecha, motivo, para, nota, loteId, cantidad, costoUnit, por, deshecha) para no crear colección nueva en Supabase. `existencias` las resta del disponible (`deBaja`). Deshacer marca `deshecha` (no se borra: trazabilidad).
 
+## Versión 2.20 – 2.21
+- 2.20: selección múltiple en Inventario con precio único (`precioAuto:false`); vendedores con `margenCat` (precio propio > % categoría > % general).
+- 2.21: Web Push. Tablas `prestamos_push`, `prestamos_avisos`, `prestamos_avisos_config` (RLS sin políticas, solo vía funciones SECURITY DEFINER). La app (admin/socia) sube 45 días de cobros con `avisos_guardar`; `pg_cron` `prestamos-avisos-8am` (13:00 UTC) llama la función `avisos-prestamos` con `x-cron-secret`; claves VAPID y secreto en Vault (`prestamos_secretos()` solo service_role). La clave privada no está en el repositorio.
+
 ## Mejoras posibles
 - Firma digital certificada (proveedor autorizado por ONAC) para fuerza ejecutiva plena.
 - Recordatorio por WhatsApp (enlace prellenado).

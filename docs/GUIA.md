@@ -230,6 +230,15 @@ La primera persona creada en Supabase es la **administradora**. Solo ella ve a t
 - **Inventario → Bajas**: historial con totales por motivo y **Deshacer** (las unidades vuelven a la bodega y la baja queda tachada).
 - **Informes → Ventas**: tabla *Bajas de inventario* del periodo, por motivo, con unidades y valor a costo. No cuenta como venta.
 
+## Precios en grupo (versión 2.20)
+- **Inventario → Cambiar precio a varios**: tocas los productos para marcarlos (con búsqueda y categorías; botón *Marcar los N que se ven*), luego **Poner precio** y escribes un mismo precio para todos. Avisa si alguno queda por debajo de su costo. Esos precios quedan fijos (no se ajustan con el % automático). Los de propietarios no se pueden marcar.
+- **Vendedores → Mis precios**: además del % general, un **% por categoría**. Orden: precio propio del artículo, luego % de su categoría, luego % general.
+
+## Avisos de cobros en el celular (versión 2.21)
+- Cada día a las 8:00 a. m. llega una notificación con los cobros del día: quién, qué cuota, cuánto y si *vence hoy*, *faltan X días* (según los recordatorios de cada préstamo) o está *en mora X días*. Al tocarla se abre **Cobros de hoy** (también en Más).
+- **Ajustes → Avisos de cobros en el celular**: cada una toca **Activar avisos en este celular** en su propio celular (en iPhone/iPad la app debe estar en la pantalla de inicio) y puede **Enviar un aviso de prueba**. La administradora marca qué recibe ella y qué recibe la socia.
+- La lista de cobros la prepara la app cada vez que tú o tu socia la abren o registran algo. Si un pago no se registra, al día siguiente seguirá saliendo pendiente.
+
 ## Actualizar la app en el futuro
 
 Después de cambiar archivos, edite `VERSION` en `sw.js` (p. ej. `prestamos-v2.0.1`), suba los cambios. Los dispositivos tomarán la versión nueva al reabrir la app (a veces requiere cerrarla y abrirla dos veces).

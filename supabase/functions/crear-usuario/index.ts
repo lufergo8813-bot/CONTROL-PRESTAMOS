@@ -37,9 +37,10 @@ Deno.serve(async (req: Request) => {
       const password = String(b.password || '');
       const destino = String(b.user_id || '');
       if (password.length < 8) return resp({ message: 'La contraseña debe tener al menos 8 caracteres.' }, 400);
-      const { data: yo } = await admin.auth.getUser(jwt);
-      if (!yo?.user) return resp({ message: 'Sesión no válida. Vuelve a conectar la app.' }, 401);
-      const { data: m } = await admin.from('miembros').select('user_id').eq('user_id', destino).eq('owner_id', yo.user.id).maybeSingle();
+      // la lista de usuarios del espacio, con la sesión de la administradora (misma función que usa la app)
+      const { data: lista, error: eLista } = await comoQuienLlama.rpc('usuarios_del_espacio');
+      if (eLista) return resp({ message: 'No se pudo revisar la lista de usuarios: ' + eLista.message }, 400);
+      const m = (lista || []).find((u: { user_id: string; rol: string }) => u.user_id === destino && u.rol !== 'admin');
       if (!m) return resp({ message: 'Esa persona no tiene acceso a tu espacio.' }, 403);
       const { error: eCl } = await admin.auth.admin.updateUserById(destino, { password });
       if (eCl) return resp({ message: 'No se pudo cambiar la contraseña: ' + eCl.message }, 400);
