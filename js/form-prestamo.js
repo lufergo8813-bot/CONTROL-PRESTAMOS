@@ -2,8 +2,9 @@
 import * as C from './calc.js';
 import * as S from './store.js';
 import * as Cont from './continuidad.js';
+import { costoEfectivoAnual } from './simulador.js';
 import { icon } from './ui.js';
-import { $app, esc, q, qa, aj, dec, money, F, Fc, num, toast, opciones, persona, abonosDe, siguienteCodigo, prestamistas, scoreDe, chipScore, avisoUsuraHTML, enlazarUsura, etiquetaCuenta } from './comun.js';
+import { $app, esc, q, qa, aj, dec, money, F, Fc, num, toast, opciones, persona, abonosDe, siguienteCodigo, prestamistas, scoreDe, chipScore, avisoUsuraHTML, enlazarUsura, usuraVigente, etiquetaCuenta } from './comun.js';
 import { editarPersona, editarCuenta, editarPrestamista } from './editores.js';
 import { crearPagare, abrirPagare, pagareDe } from './pagare-ui.js';
 
@@ -27,6 +28,11 @@ export function formPrestamo(id) {
   // iPad: si la app se cerró con este formulario a medio llenar, retomarlo
   const ret = Cont.borrador('prestamo:' + (id || 'nuevo'), () => ({ p, primeraTocada, generarPagare }), { el: () => document.getElementById('fp') });
   if (ret?.p) { Object.assign(p, ret.p); primeraTocada = !!ret.primeraTocada; generarPagare = ret.generarPagare !== false; }
+  // viene del simulador: monto, interés, administración y plan ya elegidos; falta el cliente
+  if (!existente && !ret?.p) {
+    let sim = null; try { sim = JSON.parse(sessionStorage.getItem('prefillPrestamo') || 'null'); sessionStorage.removeItem('prefillPrestamo'); } catch { /* nada */ }
+    if (sim) { p.monto = sim.monto; p.interes = { ...sim.interes }; p.admin = { ...sim.admin }; p.plan = { ...p.plan, ...sim.plan, cuotas: [] }; primeraTocada = true; setTimeout(() => toast('Datos de la simulación cargados: elige el cliente y guarda'), 300); }
+  }
 
   const personasOpts = () => `<option value="">Elige la persona…</option>` + S.listar('personas').sort((x, y) => x.nombre.localeCompare(y.nombre)).map(x => `<option value="${x.id}" ${x.id === p.personaId ? 'selected' : ''}>${esc(x.nombre)}</option>`).join('');
   const prestOpts = () => (prestamistas().length ? '' : `<option value="">${esc(a.prestamistaNombre || 'Yo')}</option>`) + prestamistas().map(x => `<option value="${x.id}" ${x.id === p.prestamistaId ? 'selected' : ''}>${esc(x.nombre)}</option>`).join('');
@@ -149,6 +155,8 @@ export function formPrestamo(id) {
     const resumen = p.monto ? `<div class="ganancia-dest"><span>Ganancia estimada</span><b>${money(ganancia)}</b><small>${pct.toFixed(1)}% sobre el capital${cr.totales.admin ? `, incluye ${money(cr.totales.admin)} de administración` : ''}</small></div>
       ${cr.cuotaBase ? `<div class="linea-res"><span>${p.plan.tipo === 'interes_periodico' ? 'Interés por periodo' : 'Cuota (capital + interés)'}</span><span>${money(cr.cuotaBase)}</span></div>` : ''}
       ${lineas.map(([k, v]) => `<div class="linea-res"><span>${esc(k)}</span><span>${esc(v)}</span></div>`).join('')}
+      ${(() => { if (!cr.filas.length || !(cr.totales.admin > 0)) return ''; const cea = costoEfectivoAnual(p.monto, p.fecha, cr.filas), u = usuraVigente(); const exc = u.ea && cea > u.ea + 0.05;
+        return `<div class="linea-res"><span>Costo total real (interés + administración)</span><span>${cea.toFixed(2)}% E.A.</span></div>${exc ? `<div class="alerta">Sumando interés y administración, el costo total real (${cea.toFixed(2)}% E.A.) supera la tasa máxima legal (${u.ea.toLocaleString('es-CO')}% E.A.). Para la usura se suman los intereses y los cobros sin un servicio distinto al préstamo.</div>` : ''}`; })()}
       ${cr.advertencias.map(t => `<div class="alerta">${esc(t)}</div>`).join('')}` : '<p class="muted">Escribe el monto para ver la ganancia.</p>';
     q('#resLado').innerHTML = resumen;
     q('#barraG').innerHTML = p.monto ? `<div><small>Ganancia</small><b>${money(ganancia)}</b></div>${cr.cuotaBase ? `<div><small>${p.plan.tipo === 'interes_periodico' ? 'Por periodo' : 'Cuota'}</small><b>${money(cr.cuotaBase)}</b></div>` : ''}<div><small>Total</small><b>${money(total)}</b></div><button type="button" class="btn sm" id="verPlan">Ver plan</button>` : '<div><small>Escribe el monto para ver la ganancia</small></div>';

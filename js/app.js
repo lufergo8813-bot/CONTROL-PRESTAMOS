@@ -6,7 +6,7 @@ import { cuerpoCorreo, enviarCorreo, probarServicio, servicio } from './email.js
 import { icon, ilus, avatar, anillo } from './ui.js';
 import {
   $app, esc, q, qa, aj, dec, money, F, Fc, num, diaMes, mesTexto, toast, modal, cerrarModal, confirmar, conBoton, chip, vacio, setRender,
-  persona, cuenta, abonosDe, estadoDe, etiquetaCuenta, pctRecuperado, esCons, acreedorDe, prestamistas, scoreDe, chipScore, aplicarUsura, usuraVigente, tablaUsura, actualizarUsura,
+  persona, cuenta, abonosDe, estadoDe, etiquetaCuenta, pctRecuperado, esCons, acreedorDe, prestamistas, scoreDe, chipScore, aplicarUsura, usuraVigente, usuraBajoMonto, tablaUsura, actualizarUsura,
 } from './comun.js';
 import { formPrestamo } from './form-prestamo.js';
 import { formConsignacion, tablaInventario, dialogoMovimiento } from './consignacion.js';
@@ -17,6 +17,8 @@ import { vistaInventario, verPorVencer, diasAlerta , cancelarSelPrecio } from '.
 import { seccionUsuarios, ROLES } from './usuarios-ui.js';
 import { seccionAvisos, vistaCobros } from './avisos-ui.js';
 import { programarAvisos } from './avisos.js';
+import { vistaSimulador } from './simulador.js';
+import { vistaConectar } from './conectar.js';
 import { vistaAuditoria } from './auditoria.js';
 import { dialogoCarga } from './plantilla-ui.js';
 import { formVenta, esVenta, tablaVenta, gananciaVenta } from './venta.js';
@@ -60,13 +62,14 @@ function construirNav() {
 construirNav();
 function elegirNuevo() {
   modal(`<h2>¿Qué quieres registrar?</h2><div class="opciones">
+    <a class="opcion" href="#/simular"><span class="ic t-cielo">${icon('porcentaje')}</span><span><b>Simular préstamo</b><small>Sin datos del cliente: ve tu ganancia y compara opciones.</small></span></a>
     <a class="opcion" href="#/nuevo"><span class="ic t-lav">${icon('dinero')}</span><span><b>Préstamo de dinero</b><small>Con interés, cuotas, mora y pagaré.</small></span></a>
     <a class="opcion" href="#/nueva-consignacion"><span class="ic t-durazno">${icon('lista')}</span><span><b>Mercancía en consignación</b><small>Paga lo que vende y devuelve lo que no.</small></span></a>
     <a class="opcion" href="#/nueva-venta"><span class="ic t-menta">${icon('caja')}</span><span><b>Venta directa</b><small>Del inventario, de contado o a cuotas.</small></span></a></div>
     <div class="acciones"><button class="btn ghost" data-cerrar>Cancelar</button></div>`);
 }
 
-const rutas = { '': inicio, cartera, prestamos: cartera, nuevo: () => formPrestamo(), 'nueva-consignacion': () => formConsignacion(), 'nueva-venta': () => formVenta(), editar: id => { const x = S.obtener('prestamos', id) || {}; return esCons(x) ? formConsignacion(id) : esVenta(x) ? formVenta(id) : formPrestamo(id); },
+const rutas = { '': inicio, cartera, prestamos: cartera, nuevo: () => formPrestamo(), simular: () => vistaSimulador(), conectar: () => vistaConectar(), 'nueva-consignacion': () => formConsignacion(), 'nueva-venta': () => formVenta(), editar: id => { const x = S.obtener('prestamos', id) || {}; return esCons(x) ? formConsignacion(id) : esVenta(x) ? formVenta(id) : formPrestamo(id); },
   prestamo: detalle, personas, cuentas, ajustes: vistaAjustes, mas, informes: vistaInformes, cobros: vistaCobros, inventario: vistaInventario, propietarios: () => vistaPropietarios(), 'ver-vendedor': id => (id ? vistaVendedor({ preview: id, generales: articulosInventario({ conCantidad: false, paraVendedores: true }) }) : elegirVistaVendedor()), catalogo: () => vistaCatalogoAdmin(), kits: () => (['admin', 'socio'].includes(S.rol()) ? vistaKits() : vistaInventario()), auditoria: vistaAuditoria, vendedor: () => vistaVendedor() };
 function pintar() {
   let [r, id] = location.hash.replace(/^#\/?/, '').split('#')[0].split('/');
@@ -128,6 +131,7 @@ function inicio() {
   const u = usuraVigente();
   $app.innerHTML = `
     <div class="cabecera"><div><h1>${h < 12 ? 'Buenos días' : h < 19 ? 'Buenas tardes' : 'Buenas noches'}${nombre ? ', ' + esc(nombre) : ''}</h1><p>Así va tu cartera hoy.</p></div></div>
+    ${!S.syncActiva() && !S.listar('prestamos').length && !S.listar('productos').length ? `<a class="opcion cx-aviso" href="#/conectar"><span class="ic t-menta">${icon('nube')}</span><span><b>¿Te dieron acceso a la app? Conecta tu cuenta</b><small>Vendedores, socia o inventario: pega el mensaje de WhatsApp con tus datos y escribe tu contraseña.</small></span></a>` : ''}
     ${!u.registrada ? `<div class="alerta">No está registrada la tasa de usura de ${esc(mesTexto(u.mes))}. <a href="#/ajustes">Actualízala en Ajustes</a> para calcular bien la mora.</div>` : ''}
     ${avisoPedidosInicio()}
     ${!ests.length ? `<div class="panel">${vacio('billetera', 'Aún no has registrado préstamos ni consignaciones. Empieza por el primero.', `<button class="btn pri" id="empezar">${icon('mas')}Registrar</button>`)}
@@ -474,7 +478,7 @@ function mas() {
 function vistaAjustesInventario() {
   const sc = S.syncCfg();
   $app.innerHTML = `<div class="cabecera"><div><h1>Ajustes</h1><p>${S.rol() === 'vendedor' ? 'Conectado como vendedor.' : 'Conectado para hacer el inventario.'}</p></div></div>
-    <section class="seccion-aj"><div class="t"><span class="avatar" style="background:var(--menta);color:var(--menta-t)">${icon('nube')}</span><b>Sincronización</b></div>
+    <section class="seccion-aj"><div class="t"><span class="avatar" style="background:var(--menta);color:var(--menta-t)">${icon('nube')}</span><b>Mi cuenta</b></div>
       <p>Conectado como <b>${esc(sc.session?.email || '')}</b>${sc.nombre ? ` (${esc(sc.nombre)})` : ''}, con acceso solo a ${S.rol() === 'vendedor' ? '<b>tu mercancía en consignación</b>' : 'el <b>inventario y la auditoría</b>'}. ${esc(S.syncEstado.msg)}</p>
       <div class="acciones"><button class="btn pri" id="syncYa">${icon('nube')}Sincronizar ahora</button><button class="btn dan" id="descInv">Terminar y borrar datos de este dispositivo</button></div>
       <p class="hint">Antes de terminar, pulsa "Sincronizar ahora" para que todo lo que registraste llegue a la administradora.</p>${S.rol() === 'vendedor' ? '<p class="hint">Tus reportes se envían solos cuando hay internet. Si no ves algo que te entregaron, pulsa "Sincronizar ahora".</p>' : ''}</section>`;
@@ -492,6 +496,7 @@ function vistaAjustes() {
   const a = aj(), sc = S.syncCfg(), u = usuraVigente(), tabla = tablaUsura(), ag = estadoLocal();
   const sec = (ic, tono, tit, cont, id = '') => `<section class="seccion-aj" ${id ? `id="${id}"` : ''}><div class="t"><span class="avatar" style="background:var(--${tono});color:var(--${tono}-t, var(--lav-osc))">${icon(ic)}</span><b>${tit}</b></div>${cont}</section>`;
   $app.innerHTML = `<a class="volver" href="#/mas">${icon('atras')}Más</a><div class="cabecera"><div><h1>Ajustes</h1><p>Tus datos, quién presta, tasa máxima, correo, recordatorios y respaldos.</p></div></div>
+  ${S.syncActiva() ? '' : `<a class="opcion cx-aviso" href="#/conectar"><span class="ic t-menta">${icon('nube')}</span><span><b>¿Te dieron acceso a la app? Conecta tu cuenta</b><small>Para vendedores, socia o inventario: pega el mensaje que te llegó por WhatsApp y escribe tu contraseña.</small></span></a>`}
   <form id="fa" data-edit>
     ${sec('persona', 'lav-cl', 'Tus datos', `<p class="muted">Encabezado de los PDF y firma de los correos.</p>
       <label for="aNom">Nombre de quien presta <span class="muted">(sale en pagarés y PDF)</span></label><input id="aNom" name="prestamistaNombre" value="${esc(a.prestamistaNombre)}">
@@ -527,6 +532,7 @@ function vistaAjustes() {
     <div class="acciones"><button class="btn sm" id="addPrest">${icon('mas')}Agregar quién presta</button></div>`, 'prestamistas')}
   ${sec('porcentaje', 'rosa', 'Tasa máxima legal (usura)', `<p class="muted">Se usa para la mora y para avisarte si una tasa supera el límite. Fuente: Superintendencia Financiera (crédito de consumo y ordinario).</p>
     <div class="usura ${u.registrada ? '' : 'excede'}"><div>${icon('porcentaje')}</div><div class="cuerpo"><b>${esc(mesTexto(u.mes))}: ${u.registrada ? u.ea.toLocaleString('es-CO') + '% E.A.' : 'no registrada (se usa ' + (u.ea ? u.ea.toLocaleString('es-CO') + '%' : 'ninguna') + ')'}</b><span>${a.usuraLeida ? 'Última lectura automática: ' + new Date(a.usuraLeida).toLocaleString(a.locale) : 'Pulsa Actualizar con internet para leerla de la Superfinanciera.'}</span></div><button type="button" class="btn sm" id="actUsura">Actualizar</button></div>
+    ${(() => { const bm = usuraBajoMonto(); return bm.ea ? `<p class="hint" style="margin-top:8px">Referencia (solo para comparar en el simulador): consumo de bajo monto, la tasa del Préstamo Ligero de Nu, ${esc(mesTexto(bm.mes))}: <b>${bm.ea.toLocaleString('es-CO')}% E.A.</b> (${bm.mensual.toFixed(2)}% mensual). No se usa para tus cobros.</p>` : ''; })()}
     <div class="tabla" style="margin-top:10px;max-height:220px"><table><thead><tr><th>Mes</th><th class="num">Usura E.A.</th><th class="num">Mensual</th></tr></thead><tbody>${Object.keys(tabla).sort().reverse().map(k => `<tr><td>${esc(mesTexto(k))}</td><td class="num">${tabla[k]}%</td><td class="num">${C.eaAMensual(tabla[k]).toFixed(2)}%</td></tr>`).join('')}</tbody></table></div>
     <form id="fu" class="f3" style="align-items:end"><div><label for="uMes">Mes</label><input id="uMes" type="month" value="${u.mes}" required></div><div><label for="uVal">% E.A.</label><input id="uVal" type="number" step="0.01" min="1" max="100" required></div><div><button class="btn sm" style="margin-bottom:4px">Guardar a mano</button></div></form>`, 'usura')}
   ${sec('nube', 'menta', 'Sincronizar celular y computador', S.syncActiva()
@@ -541,7 +547,7 @@ function vistaAjustes() {
   ${S.syncActiva() && ['admin', 'socio'].includes(S.rol()) ? sec('alerta', 'durazno', 'Avisos de cobros en el celular', '<div id="avisosCont"></div>', 'avisos') : ''}
   ${sec('respaldo', 'mant', 'Copia de seguridad', `<p class="muted">Descarga una copia de tus datos de vez en cuando. Al importar, se combinan con los actuales; no se borra nada.</p>
     <div class="acciones"><button class="btn" id="exp">${icon('respaldo')}Descargar copia</button><label class="btn" style="margin:0">Importar copia<input type="file" id="imp" accept=".json,application/json" hidden></label></div>`)}
-  <p class="muted" style="text-align:center">Versión 2.21. En este dispositivo: ${S.listar('prestamos').length} operaciones y ${S.listar('abonos').length} movimientos.</p>`;
+  <p class="muted" style="text-align:center">Versión 2.22. En este dispositivo: ${S.listar('prestamos').length} operaciones y ${S.listar('abonos').length} movimientos.</p>`;
 
   if (location.hash.includes('#recordatorios')) setTimeout(() => q('#recordatorios')?.scrollIntoView(), 50);
   // Los ajustes se guardan solos al cambiar cada campo (y también con el botón).
@@ -677,7 +683,7 @@ setTimeout(() => {
   sincronizarAgenda().catch(e => console.warn('Agenda:', e.message));
   verificarPagares().catch(() => {});
   // Leer la usura del mes automáticamente si falta y hay servicio
-  if (!usuraVigente().registrada && aj().mailerUrl && navigator.onLine) actualizarUsura().then(() => pintar()).catch(() => {});
+  if ((!usuraVigente().registrada || !usuraBajoMonto().registrada) && aj().mailerUrl && navigator.onLine) actualizarUsura().then(() => pintar()).catch(() => {});
 }, 2500);
 
 /** Elegir a qué vendedor (persona con consignaciones) ver en la vista previa. */

@@ -2,7 +2,7 @@
 import * as S from './store.js';
 import { icon, avatar } from './ui.js';
 import { esc, q, qa, modal, toast, confirmar, conBoton } from './comun.js';
-import { ventanaCompartir } from './compartir-acceso.js';
+import { ventanaCompartir, compartirGuias } from './compartir-acceso.js';
 
 export const ROLES = {
   admin: { label: 'Administradora', desc: 'Todo, incluidos usuarios y dispositivos.' },
@@ -42,7 +42,7 @@ export async function seccionUsuarios(cont, repintar) {
       <div class="cuerpo"><div class="t1">${esc(u.nombre || u.email)}</div><div class="t2">${esc(u.email)} · <span class="chip ${u.rol === 'admin' ? 't-lav' : u.rol === 'socio' ? 'done' : 't-durazno'}">${ROLES[u.rol]?.label || u.rol}</span>${u.rol === 'vendedor' && u.persona_id ? ' · ' + esc(nombrePersona(u.persona_id)) : ''}${u.rol === 'vendedor' && u.persona_id ? ` · <a href="#/ver-vendedor/${esc(u.persona_id)}">Ver como este vendedor</a>` : ''}${u.activo ? '' : ' <span class="chip bad">Sin acceso</span>'}<br>Última actividad: ${hace(actividad(u.user_id))}${u.ultimo_ingreso ? ` · entró con contraseña ${hace(u.ultimo_ingreso)}` : ''}
         ${u.rol === 'vendedor' && u.persona_id && S.obtener('personas', u.persona_id) ? `<label class="check" style="margin-top:6px"><input type="checkbox" data-permcat="${esc(u.persona_id)}" ${S.obtener('personas', u.persona_id).catalogoGeneral ? 'checked' : ''}> Puede ver el catálogo general y pedir artículos</label>` : ''}</div></div>
       ${u.rol !== 'admin' && u.activo ? `<button class="btn sm" data-nuevaclave="${u.user_id}" data-email="${esc(u.email)}" data-nombre="${esc(u.nombre || '')}" data-persona="${esc(u.persona_id || '')}">Nueva contraseña</button>` : ''}${u.rol === 'admin' ? '' : u.activo ? `<button class="btn sm dan" data-quitar="${u.user_id}" data-nombre="${esc(u.nombre || u.email)}">Quitar acceso</button>` : `<button class="btn sm" data-reactivar="${esc(u.email)}" data-rol="${u.rol}" data-persona="${esc(u.persona_id || '')}" data-nombre="${esc(u.nombre || '')}">Dar acceso de nuevo</button>`}</div>`).join('')}</div>
-    <div class="acciones"><button class="btn sm pri" id="darAcceso">${icon('mas')}Dar acceso a una persona</button></div>
+    <div class="acciones"><button class="btn sm pri" id="darAcceso">${icon('mas')}Dar acceso a una persona</button><button class="btn sm" id="enviarGuia">${icon('pdf')}Enviar guía de instalación</button></div>
     <h3 style="margin:18px 0 6px">Dispositivos conectados (${sesiones.length})</h3>
     ${sesiones.length ? `<div class="lista" style="box-shadow:none;padding:0">${sesiones.map(s => `<div class="fila"><div class="avatar" style="background:var(--cielo);color:var(--cielo-t)">${icon('nube')}</div>
       <div class="cuerpo"><div class="t1">${esc(dispositivo(s.user_agent))}${s.id === actual ? ' <span class="chip ok">Este dispositivo</span>' : ''}</div>
@@ -57,6 +57,7 @@ export async function seccionUsuarios(cont, repintar) {
     toast(c.checked ? `${per.nombre} ya puede ver el catálogo general` : `${per.nombre} solo verá su mercancía`);
   }));
   qa('[data-nuevaclave]', cont).forEach(b => (b.onclick = () => dialogoNuevaClave(b.dataset)));
+  q('#enviarGuia', cont).onclick = () => compartirGuias().catch(e => toast(e.message, true));
   q('#darAcceso', cont).onclick = () => dialogoDarAcceso({}, () => seccionUsuarios(cont, repintar));
   qa('[data-reactivar]', cont).forEach(b => (b.onclick = () => dialogoDarAcceso({ email: b.dataset.reactivar, rol: b.dataset.rol, nombre: b.dataset.nombre, persona: b.dataset.persona }, () => seccionUsuarios(cont, repintar))));
   qa('[data-quitar]', cont).forEach(b => (b.onclick = async () => {

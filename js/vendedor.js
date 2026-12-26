@@ -446,7 +446,7 @@ function verArticulo(arts, i0, { cliente, mostrarCantidad = !cliente, pedir = nu
           ${otros.length ? `<div class="art-kit"><span class="muted">Precio de tus vendedores al cliente</span><ul>${otros.map(([n, v]) => `<li>${esc(n)}: <b>${money(v)}</b>${v > a.precio ? ` <small class="muted">(+${money(v - a.precio)})</small>` : ''}</li>`).join('')}</ul></div>` : ''}
           ${a.tallasOrden.length ? `<div class="art-tallas"><span class="muted">Tallas disponibles</span><div>${a.tallasOrden.map(([t, n]) => `<span>${esc(t)}${mostrarCantidad && n != null ? `<small>${n}</small>` : ''}</span>`).join('')}</div></div>` : ''}
           ${mostrarCantidad && a.total != null ? `<p class="muted">${a.total} disponible(s)${a.vence ? ' · vence ' + F(a.vence) : ''}</p>` : a.__sec === 'pedir' ? `<p class="muted">${cliente ? 'Disponible por encargo' : a.yaTienes ? `Ya tienes ${a.yaTienes}; puedes pedir más.` : 'No lo tienes: puedes pedirlo.'}</p>` : !cliente && a.total == null ? '<p class="muted">Disponible</p>' : ''}
-          <div class="acciones">${a.esKitVend && kitAcciones ? `${a.total > 0 ? `<button class="btn pri" id="kvVender">${icon('dinero')}Reportar venta del kit</button>` : ''}${a.faltan?.length ? `<button class="btn ${a.total > 0 ? '' : 'pri'}" id="kvPedir">${icon('mas')}Pedir lo que falta</button>` : ''}<button class="btn" id="kvEditar">${icon('editar')}Editar</button>` : ''}${pedir && !a.esKitVend && a.__sec !== 'mia' ? `<button class="btn pri" id="artPedir">${icon('mas')}Pedir</button>` : ''}<button class="btn ${pedir ? '' : 'pri'}" id="artCompartir">${icon('correo')}Compartir</button>${arts.length > 1 ? `<span class="muted">${i + 1} de ${arts.length}</span>` : ''}</div></div>`;
+          <div class="acciones">${a.esKitVend && kitAcciones ? `${a.total > 0 ? `<button class="btn pri" id="kvVender">${icon('dinero')}Reportar venta del kit</button>` : ''}${a.faltan?.length ? `<button class="btn ${a.total > 0 ? '' : 'pri'}" id="kvPedir">${icon('mas')}Pedir lo que falta</button>` : ''}<button class="btn" id="kvEditar">${icon('editar')}Editar</button>` : ''}${pedir && !a.esKitVend && a.__sec !== 'mia' ? `<button class="btn pri" id="artPedir">${icon('mas')}Pedir</button>` : ''}<button class="btn ${pedir ? '' : 'pri'}" id="artCompartir">${icon('correo')}Compartir por WhatsApp</button>${arts.length > 1 ? `<span class="muted">${i + 1} de ${arts.length}</span>` : ''}</div></div>`;
       q('#artMio', box)?.addEventListener('submit', ev => {
         ev.preventDefault(); const v = Math.max(0, num(q('#artPv', box).value) || 0);
         if (guardarPrecios({ precios: { [claveArt(a)]: v } })) { vend.doc = preciosDe(personaVend()); toast(v && v < a.precio ? 'Guardado, pero es menor de lo que te cuesta' : v ? 'Tu precio quedó guardado' : 'Se usará tu margen general', v && v < a.precio); pintar(); repintar?.(); }
@@ -455,7 +455,7 @@ function verArticulo(arts, i0, { cliente, mostrarCantidad = !cliente, pedir = nu
       q('.art-cerrar', box)?.addEventListener('click', cerrar);
       q('#artAnt', box)?.addEventListener('click', () => mover(-1));
       q('#artSig', box)?.addEventListener('click', () => mover(1));
-      q('#artCompartir', box).onclick = () => compartir(a, vend && propio ? propio : a.precio);
+      q('#artCompartir', box).onclick = () => (vend && !propio ? toast('Primero pon tu precio al cliente (en "Mis precios" o en este artículo); así nunca se comparte lo que te cuesta', true) : compartir(a, vend ? propio : a.precio));
       q('#artPedir', box)?.addEventListener('click', () => pedir(a));
       q('#kvVender', box)?.addEventListener('click', () => kitAcciones.reportar(a));
       q('#kvPedir', box)?.addEventListener('click', () => kitAcciones.pedir(a));
@@ -472,17 +472,39 @@ function verArticulo(arts, i0, { cliente, mostrarCantidad = !cliente, pedir = nu
   }, { clase: 'cat-box' });
 }
 
+/** Collage de las fotos de un kit (para compartir), en un cuadrado de 1080 px. */
+async function collageKit(ids) {
+  const fotos = (await Promise.all(ids.slice(0, 4).map(id => obtenerFoto(id)))).filter(f => f && (f.img || f.mini));
+  if (!fotos.length) return null;
+  const imgs = await Promise.all(fotos.map(f => new Promise(ok => { const im = new Image(); im.onload = () => ok(im); im.onerror = () => ok(null); im.src = f.img || f.mini; })));
+  const lista = imgs.filter(Boolean), n = lista.length, S2 = 1080, cv = document.createElement('canvas');
+  cv.width = S2; cv.height = S2; const g = cv.getContext('2d'); g.fillStyle = '#ffffff'; g.fillRect(0, 0, S2, S2);
+  const celdas = n === 1 ? [[0, 0, 1, 1]] : n === 2 ? [[0, 0, .5, 1], [.5, 0, .5, 1]] : n === 3 ? [[0, 0, .5, 1], [.5, 0, .5, .5], [.5, .5, .5, .5]] : [[0, 0, .5, .5], [.5, 0, .5, .5], [0, .5, .5, .5], [.5, .5, .5, .5]];
+  lista.forEach((im, k) => { const [x, y, w, h] = celdas[k].map(v => v * S2), r = Math.max(w / im.width, h / im.height), dw = im.width * r, dh = im.height * r; g.save(); g.beginPath(); g.rect(x + 4, y + 4, w - 8, h - 8); g.clip(); g.drawImage(im, x + (w - dw) / 2, y + (h - dh) / 2, dw, dh); g.restore(); });
+  return new Promise(ok => cv.toBlob(b => ok(b), 'image/jpeg', 0.88));
+}
+/** Comparte foto, nombre y precio de venta (el de quien comparte: tu precio o el del vendedor al cliente). */
 async function compartir(a, precio = a.precio) {
-  const texto = `${a.nombre}${a.usado ? ' (usado)' : ''} · ${money(precio)}${a.esKit && a.contenido?.length ? ' · Trae: ' + a.contenido.join(', ') : ''}${a.tallasOrden.length ? ' · Tallas: ' + a.tallasOrden.map(([t]) => t).join(', ') : ''}`;
+  const lineas = [`*${a.nombre}*${a.usado ? ' (usado)' : ''}`, `Precio: ${money(precio)}`];
+  if ((a.esKit || a.esKitVend) && a.contenido?.length) lineas.push('Trae: ' + a.contenido.join(', '));
+  if (a.tallasOrden?.length) lineas.push('Tallas: ' + a.tallasOrden.map(([t]) => t).join(', '));
+  if (a.__sec === 'pedir') lineas.push('Disponible por encargo');
+  const texto = lineas.join('\n');
+  const nombreArchivo = a.nombre.replace(/[^\w\- ]+/g, '').trim().replace(/\s+/g, '_') || 'articulo';
   try {
     let files = [];
     if (a.fotoId) {
       const f = await obtenerFoto(a.fotoId);
-      if (f?.img) { const blob = await (await fetch(f.img)).blob(); files = [new File([blob], a.nombre.replace(/[^\w\- ]+/g, '').trim().replace(/\s+/g, '_') + '.jpg', { type: blob.type || 'image/jpeg' })]; }
+      const src = f?.img || f?.mini;
+      if (src) { const blob = await (await fetch(src)).blob(); files = [new File([blob], nombreArchivo + '.jpg', { type: blob.type || 'image/jpeg' })]; }
+    } else if (a.fotos?.length) {
+      const blob = await collageKit(a.fotos);
+      if (blob) files = [new File([blob], nombreArchivo + '.jpg', { type: 'image/jpeg' })];
     }
     if (navigator.canShare && files.length && navigator.canShare({ files })) return await navigator.share({ files, text: texto, title: a.nombre });
     if (navigator.share) return await navigator.share({ text: texto, title: a.nombre });
-    await navigator.clipboard.writeText(texto); toast('Texto copiado. Pégalo en WhatsApp junto con la foto.');
+    const url = `https://wa.me/?text=${encodeURIComponent(texto)}`;
+    if (!window.open(url, '_blank')) location.href = url;
   } catch (e) { if (e?.name !== 'AbortError') toast('No se pudo compartir desde este dispositivo', true); }
 }
 

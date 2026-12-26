@@ -493,3 +493,15 @@ body.modo-cliente .cat-card.pedir { border-color: #ddd8ef; }
 .fila-sel.on .caja-sel { background: var(--lav-osc); border-color: var(--lav-osc); }
 .fila-sel.no-sel { opacity: .5; }
 .sel-info { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; justify-content: space-between; }
+
+/* v2.22 · simulador */
+.sim-tabs { display: flex; gap: 8px; flex-wrap: wrap; margin: 0 0 12px; }
+.sim-tabs button { border: 1px solid var(--linea); background: var(--blanco); border-radius: 20px; padding: 8px 16px; font: 700 14px var(--fuente); color: var(--tinta); cursor: pointer; }
+.sim-tabs button.on { background: var(--lav-osc); border-color: var(--lav-osc); color: #fff; }
+.sim-tabs .sim-mas { display: inline-flex; align-items: center; gap: 6px; border-style: dashed; color: var(--lav-osc); }
+.sim-tabla td.sim-act, .sim-tabla th.sim-act { background: var(--lav-cl); }
+.sim-excede { color: var(--rosa-t, #b3264f); font-weight: 800; }
+.sim-ref { border: 1px dashed var(--linea); background: var(--cielo, #eaf4ff); }
+.bloque h2 .btn.ghost { margin-left: auto; font-size: 13px; }
+.cx-aviso { margin: 0 0 14px; border: 2px solid var(--menta-t); }
+.cx-datos { display: grid; gap: 4px 12px; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); margin: 8px 0 4px; }

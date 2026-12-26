@@ -2,7 +2,7 @@
 import * as C from './calc.js';
 import * as S from './store.js';
 import { formateador, fechaLarga } from './pdf.js';
-import { USURA_CONOCIDA } from './legal.js';
+import { USURA_CONOCIDA, USURA_BAJO_MONTO_CONOCIDA } from './legal.js';
 import { servicio } from './email.js';
 import { icon, ilus } from './ui.js';
 
@@ -91,10 +91,18 @@ export function usuraVigente() {
   const meses = Object.keys(t).sort();
   return { mes, ea: C.usuraDelMes(hoy), mensual: C.eaAMensual(C.usuraDelMes(hoy)), registrada: t[mes] != null, ultimo: meses.at(-1) };
 }
+/** Referencia: usura del crédito de consumo de bajo monto (Nu, Préstamo Ligero) del mes, o la última conocida. */
+export function usuraBajoMonto(iso = C.hoyISO()) {
+  const t = { ...USURA_BAJO_MONTO_CONOCIDA, ...(aj().usuraBajoMonto || {}) }, k = String(iso).slice(0, 7);
+  const meses = Object.keys(t).sort(), mes = t[k] != null ? k : meses.filter(m => m <= k).pop() || meses[0];
+  const ea = Number(t[mes] || 0);
+  return { mes, ea, mensual: ea ? C.eaAMensual(ea) : 0, registrada: t[k] != null };
+}
 export async function actualizarUsura() {
   const r = await servicio('usura', {}, aj());
   const a = aj();
-  S.guardarAjustes({ ...a, usura: { ...(a.usura || {}), [r.mes]: r.usura }, usuraLeida: r.leido });
+  S.guardarAjustes({ ...a, usura: { ...(a.usura || {}), [r.mes]: r.usura }, usuraLeida: r.leido,
+    ...(r.usuraBajoMonto ? { usuraBajoMonto: { ...(a.usuraBajoMonto || {}), [r.mes]: r.usuraBajoMonto } } : {}) });
   aplicarUsura();
   return r;
 }

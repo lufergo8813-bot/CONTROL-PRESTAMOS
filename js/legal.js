@@ -6,6 +6,12 @@ import * as C from './calc.js';
 export const USURA_CONOCIDA = {
   '2026-10': 28.59, // Superfinanciera, vigente 1-31 oct 2026
   '2026-11': 28.34, // Resolución 1707 de 2026, vigente 1-30 nov 2026 (IBC 18,89% E.A.)
+  '2026-12': 29.27, // Resolución 1908 de 2026, vigente 1-31 dic 2026
+};
+/** Usura del crédito de consumo de BAJO MONTO (la que usa Nu en su Préstamo Ligero). Solo referencia informativa en el simulador. */
+export const USURA_BAJO_MONTO_CONOCIDA = {
+  '2026-09': 66.87, // IBC 44,58% E.A.
+  '2026-12': 73.19, // Resolución 1908 de 2026: IBC 48,79% E.A.
 };
 export const FUENTE_USURA = 'https://www.superfinanciera.gov.co/publicaciones/10829/informes-y-cifrascifrasestablecimientos-de-creditoinformacion-periodicamensualtasa-de-interes-bancario-corriente-10829/';
 

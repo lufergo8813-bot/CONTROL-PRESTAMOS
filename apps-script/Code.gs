@@ -114,11 +114,14 @@ function extraerTasa_(html) {
   if (!m) return null;
   var mes = MESES[m[4].toLowerCase()];
   if (!mes) return null;
-  return { ibc: Number(m[1].replace(',', '.')), mes: m[5] + '-' + ('0' + mes).slice(-2) };
+  // v2.22: también el IBC de "crédito de consumo de bajo monto" (solo como referencia en el simulador)
+  var bm = texto.match(/consumo de bajo monto\s*\|?\s*(\d{1,2}[,.]\d{1,2})\s*%/i);
+  return { ibc: Number(m[1].replace(',', '.')), ibcBajoMonto: bm ? Number(bm[1].replace(',', '.')) : null, mes: m[5] + '-' + ('0' + mes).slice(-2) };
 }
 
 function resultadoUsura_(t, fuente) {
-  return { ok: true, mes: t.mes, ibc: t.ibc, usura: Math.round(t.ibc * 1.5 * 100) / 100, fuente: fuente, leido: new Date().toISOString() };
+  return { ok: true, mes: t.mes, ibc: t.ibc, usura: Math.round(t.ibc * 1.5 * 100) / 100,
+    usuraBajoMonto: t.ibcBajoMonto ? Math.round(t.ibcBajoMonto * 1.5 * 100) / 100 : null, fuente: fuente, leido: new Date().toISOString() };
 }
 
 // ======================= 3. Pagarés con firma remota =======================

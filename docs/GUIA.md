@@ -239,6 +239,12 @@ La primera persona creada en Supabase es la **administradora**. Solo ella ve a t
 - **Ajustes → Avisos de cobros en el celular**: cada una toca **Activar avisos en este celular** en su propio celular (en iPhone/iPad la app debe estar en la pantalla de inicio) y puede **Enviar un aviso de prueba**. La administradora marca qué recibe ella y qué recibe la socia.
 - La lista de cobros la prepara la app cada vez que tú o tu socia la abren o registran algo. Si un pago no se registra, al día siguiente seguirá saliendo pendiente.
 
+## Versión 2.22
+- **Simular préstamo** (Registrar → Simular préstamo): sin cliente; hasta 3 opciones lado a lado; ganancia total y desglosada (intereses, administración, rentabilidad, promedio por mes), costo total real (interés + administración) con aviso si pasa la usura, **Referencia Nu** (consumo de bajo monto, solo para comparar), compartir por WhatsApp (sin tu ganancia) y **Convertir en préstamo**.
+- **Conectar mi cuenta** (para vendedores, socia, inventario): pegan el mensaje de WhatsApp y la app saca sola proyecto, clave y correo; solo escriben la contraseña. Un vendedor conectado solo ve **Mi cuenta** en Ajustes.
+- **Guía de instalación** en imágenes (iPhone y Android): desde Usuarios o desde la ventana de Dar acceso.
+- **Compartir por WhatsApp** en cada artículo: foto (o collage del kit), nombre y precio de venta de quien comparte; el vendedor debe tener su precio puesto.
+
 ## Actualizar la app en el futuro
 
 Después de cambiar archivos, edite `VERSION` en `sw.js` (p. ej. `prestamos-v2.0.1`), suba los cambios. Los dispositivos tomarán la versión nueva al reabrir la app (a veces requiere cerrarla y abrirla dos veces).
